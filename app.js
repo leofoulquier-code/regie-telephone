@@ -1,0 +1,661 @@
+// Régie sur téléphone : lit les données écrites par Régie (PC) dans le drive, et y dépose photos et modifications.
+// Le PC applique les modifications (même règles, km calculés là-bas) puis réécrit les données.
+"use strict";
+
+const { OneDrive, Demo, stock, ErreurDrive } = window.Drives;
+const DEMO = new URLSearchParams(location.search).has("demo");
+const DRIVE = DEMO ? Demo : OneDrive;
+const PFX = DEMO ? "regie-demo-" : "regie-";
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const nb = (v, d = 0) => Number(v || 0).toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
+const eur = (v) => Number(v || 0).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+const eur0 = (v) => Number(v || 0).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+const dfr = (d) => (d && d.length >= 10 ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "");
+const dcourt = (d) => (d && d.length >= 10 ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
+const iso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+const AUJ = () => iso(new Date());
+const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const majuscule = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const joursEntre = (a, b) => {
+  if (!a) return [];
+  const res = [], d = new Date(a.slice(0, 10) + "T12:00"), f = new Date((b || a).slice(0, 10) + "T12:00");
+  for (let i = 0; d <= f && i < 400; i++) { res.push(iso(d)); d.setDate(d.getDate() + 1); }
+  return res;
+};
+const jsonListe = (s) => { try { const v = JSON.parse(s || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+
+// ------------------------------------------------------------------ état
+let DATA = stock.get(PFX + "donnees");        // instantané écrit par le PC
+let FILE = stock.get(PFX + "file") || [];      // modifications pas encore envoyées
+let ENVOYES = stock.get(PFX + "envoyes") || []; // envoyées, pas encore appliquées par le PC : [{nom, temps, ops}]
+let DEPOTS = stock.get(PFX + "depots") || [];  // photos et fichiers envoyés : [{nom, date, etat}]
+let EN_LIGNE = true, SYNCHRO_EN_COURS = false;
+const UI = { tab: "accueil", page: null, cal: null, jour: null, seg: "factures", annee: null };
+const sauver = () => { stock.set(PFX + "file", FILE); stock.set(PFX + "envoyes", ENVOYES); stock.set(PFX + "depots", DEPOTS.slice(-30)); };
+
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.m); toast.m = setTimeout(() => (t.hidden = true), 2800);
+}
+
+// Les données vues par la page = instantané du PC + modifications en attente
+function vue(table) {
+  let lignes = (DATA?.[table] || []).map((x) => ({ ...x }));
+  for (const op of [...ENVOYES.flatMap((e) => e.ops), ...FILE]) {
+    if (op.table !== table) continue;
+    if (op.op === "creer") lignes.push({ ...op.donnees, id: op.id, _attente: true });
+    else if (op.op === "modifier") lignes = lignes.map((x) => (String(x.id) === String(op.id) ? { ...x, ...op.donnees, _attente: true } : x));
+    else if (op.op === "supprimer") lignes = lignes.filter((x) => String(x.id) !== String(op.id));
+  }
+  return lignes;
+}
+const fiche = (table, id) => vue(table).find((x) => String(x.id) === String(id));
+const enAttente = () => FILE.length + ENVOYES.reduce((n, e) => n + e.ops.length, 0);
+
+async function enregistrer(table, op, id, donnees, avant) {
+  const o = { op, table, id: id ?? "tmp-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), donnees: donnees || {} };
+  if (avant) o.avant = avant;
+  FILE.push(o);
+  sauver();
+  rendre();
+  await envoyer();
+  return o.id;
+}
+
+async function envoyer() {
+  if (!FILE.length || !DRIVE.connecte()) return;
+  const ops = FILE.slice();
+  const nom = `${new Date().toISOString().replace(/[:.]/g, "-")}-${Math.random().toString(36).slice(2, 7)}.json`;
+  try {
+    await DRIVE.ecrire("envois/" + nom, new Blob([JSON.stringify({ cree: new Date().toISOString(), operations: ops })], { type: "application/json" }));
+    FILE = FILE.slice(ops.length);
+    ENVOYES.push({ nom, temps: Date.now(), ops });
+    EN_LIGNE = true;
+    sauver();
+    rendre();
+  } catch (e) {
+    EN_LIGNE = false;
+    if (e.statut === 401) rendre();
+  }
+}
+
+async function synchroniser(manuel) {
+  if (!DRIVE.connecte() || SYNCHRO_EN_COURS) return;
+  SYNCHRO_EN_COURS = true;
+  try {
+    await envoyer();
+    const txt = await DRIVE.lire("donnees.json");
+    if (txt) { DATA = JSON.parse(txt); stock.set(PFX + "donnees", DATA); }
+    const genere = DATA?.genere ? new Date(DATA.genere).getTime() : 0;
+    const restants = new Set((await DRIVE.lister("envois")).map((f) => f.nom));
+    ENVOYES = ENVOYES.filter((e) => restants.has(e.nom) || genere <= e.temps);
+    const boite = new Set((await DRIVE.lister("À déposer")).map((f) => f.nom));
+    DEPOTS.forEach((d) => { if (d.etat === "attente" && !boite.has(d.nom)) d.etat = "range"; });
+    EN_LIGNE = true;
+    sauver();
+    if (manuel) toast(txt ? "À jour" : "Pas encore de données : ouvre Régie sur le PC");
+  } catch (e) {
+    EN_LIGNE = false;
+    if (manuel || e.statut === 401) toast(e.message || "Pas de réseau");
+  } finally {
+    SYNCHRO_EN_COURS = false;
+    rendre();
+  }
+}
+
+// ------------------------------------------------------------------ photos et fichiers
+async function compresser(f) {
+  if (!f.type.startsWith("image/") || f.size < 900 * 1024) return f;
+  try {
+    const img = await createImageBitmap(f);
+    const r = Math.min(1, 2200 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * r); c.height = Math.round(img.height * r);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const b = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85));
+    return b && b.size < f.size ? b : f;
+  } catch (e) { return f; }
+}
+
+async function deposer(fichiers, photo) {
+  if (!DRIVE.connecte()) return toast("Connecte-toi d'abord");
+  for (const f of fichiers) {
+    const maintenant = new Date();
+    const horo = `${iso(maintenant)} ${String(maintenant.getHours()).padStart(2, "0")}-${String(maintenant.getMinutes()).padStart(2, "0")}-${String(maintenant.getSeconds()).padStart(2, "0")}`;
+    const blob = await compresser(f);
+    const ext = blob.type === "image/jpeg" ? ".jpg" : (f.name.match(/\.[a-z0-9]+$/i)?.[0] || "").toLowerCase();
+    const nom = photo ? `Photo ${horo}${ext || ".jpg"}` : (f.name || `Fichier ${horo}${ext}`).replace(/[\\/:*?"<>|]/g, "-");
+    const d = { nom, date: maintenant.toISOString(), etat: "envoi" };
+    DEPOTS.push(d); rendre();
+    try {
+      await DRIVE.ecrire("À déposer/" + nom, blob, (p) => { const b = $(`[data-depot="${CSS.escape(nom)}"] .progres i`); if (b) b.style.width = Math.round(p * 100) + "%"; });
+      d.etat = "attente";
+      toast("Envoyé : Régie le rangera");
+    } catch (e) {
+      d.etat = "erreur";
+      toast(e.message || "Envoi impossible");
+    }
+    sauver(); rendre();
+  }
+}
+$("#in-photo").onchange = (ev) => { deposer([...ev.target.files], true); ev.target.value = ""; };
+$("#in-fichier").onchange = (ev) => { deposer([...ev.target.files], false); ev.target.value = ""; };
+
+// ------------------------------------------------------------------ rendu
+function haut(titre, sous = "", droite = "", retour = "") {
+  $("#haut").innerHTML = `<div>${retour ? `<button class="lien" data-retour>‹ ${esc(retour)}</button>` : ""}<h1>${titre}</h1>${sous ? `<div class="sous">${sous}</div>` : ""}</div><div>${droite}</div>`;
+  const r = $("[data-retour]");
+  if (r) r.onclick = () => { UI.page = null; rendre(); };
+}
+
+function etatSynchro() {
+  if (DEMO) return `<span class="puce ne">Démo</span>`;
+  if (!EN_LIGNE) return `<span class="puce al">Hors ligne</span>`;
+  if (enAttente()) return `<span class="puce al">En attente du PC</span>`;
+  return `<span class="puce ok">À jour</span>`;
+}
+
+function rendre() {
+  document.documentElement.dataset.theme = stock.get(PFX + "theme") || "sombre";
+  $$("#tabs button").forEach((b) => b.classList.toggle("actif", b.dataset.tab === UI.tab));
+  const ecran = $("#ecran");
+  const garde = ecran.scrollTop, meme = rendre.dernier === UI.tab + UI.page;
+  rendre.dernier = UI.tab + UI.page;
+  if (!DRIVE.pret() || !DRIVE.connecte()) { $("#tabs").hidden = true; return accueilConnexion(); }
+  $("#tabs").hidden = false;
+  if (!DATA) {
+    haut("Régie", "", etatSynchro());
+    ecran.innerHTML = `<div class="bienvenue"><img src="icone-180.png" alt=""><b>Compte connecté</b>
+      <p class="doux">Les données arrivent quand Régie tourne sur le PC. Tu peux déjà envoyer des photos.</p>
+      <button class="btn" data-photo>Prendre une photo</button><button class="btn2" data-synchro><span>Vérifier maintenant</span></button></div>`;
+    return lier();
+  }
+  UI.annee = UI.annee || DATA.annee || new Date().getFullYear();
+  ({ accueil, calendrier, ajouter, frais, plus })[UI.tab]();
+  if (meme) ecran.scrollTop = garde; else ecran.scrollTop = 0;
+  lier();
+}
+
+function lier() {
+  $$("[data-photo]").forEach((b) => (b.onclick = () => $("#in-photo").click()));
+  $$("[data-fichier]").forEach((b) => (b.onclick = () => $("#in-fichier").click()));
+  $$("[data-synchro]").forEach((b) => (b.onclick = () => synchroniser(true)));
+  $$("[data-aller]").forEach((b) => (b.onclick = () => aller(b.dataset.aller)));
+  $$("[data-contrat]").forEach((b) => (b.onclick = () => formContrat(fiche("contrats", b.dataset.contrat))));
+  $$("[data-nouveau]").forEach((b) => (b.onclick = () => FORMS[b.dataset.nouveau](null, b.dataset.jour)));
+  $$("[data-edit]").forEach((b) => (b.onclick = () => { const [t, id] = b.dataset.edit.split(":"); FORMS[t](fiche(t, id)); }));
+}
+
+// Liens de la liste « À faire » du PC vers les écrans du téléphone
+function aller(cible) {
+  const vers = { "a-completer": ["plus", "documents"], contrats: ["plus", "contrats"], mois: ["plus", "contrats"], factures: ["frais", null, "factures"],
+    chomage: ["plus", "ft"], ft: ["plus", "ft"], parametres: ["plus", "compte"], impots: ["plus", "impots"], trajets: ["frais", null, "km"], repas: ["frais", null, "repas"] }[cible] || [cible, null];
+  UI.tab = vers[0]; UI.page = vers[1]; if (vers[2]) UI.seg = vers[2];
+  rendre();
+}
+
+function accueilConnexion() {
+  haut("", "");
+  $("#haut").innerHTML = "";
+  const pret = DRIVE.pret();
+  $("#ecran").innerHTML = `<div class="bienvenue"><img src="icone-180.png" alt=""><h1 style="margin:0">Régie</h1>
+    ${pret ? `<p class="doux">Connecte ton compte Microsoft. Régie n'aura accès qu'à un seul dossier de ton OneDrive : Applications / Régie.</p>
+      <button class="btn" id="btn-connexion">Se connecter avec Microsoft</button>`
+      : `<p class="doux">Page pas encore reliée à Microsoft (identifiant manquant dans config.js).</p>`}
+    <a class="lien" href="?demo">Essayer avec des données inventées</a></div>`;
+  const b = $("#btn-connexion");
+  if (b) b.onclick = () => DRIVE.connecter().catch((e) => toast(e.message));
+}
+
+// ------------------------------------------------------------------ Accueil
+function accueil() {
+  const prenom = (DATA.params?.nom || "").trim().split(/\s+/)[0];
+  haut(`Bonjour${prenom ? " " + esc(prenom) : ""}`, `exercice ${DATA.annee}`, etatSynchro());
+  const s = DATA.synthese?.[DATA.annee];
+  const d = s?.declaration || {};
+  const reels = d.conseil === "frais_reels";
+  const ft = DATA.france_travail || {};
+  const pct = Math.min(100, (ft.heures || 0) / (ft.objectif || 507) * 100);
+  const mm = AUJ().slice(0, 7);
+  const ceMois = vue("contrats").filter((c) => (c.date_debut || "").slice(0, 7) === mm);
+  const rappels = DATA.rappels || [];
+  $("#ecran").innerHTML = `
+    ${s ? `<div class="carte" data-aller="impots"><h3>Impôts ${DATA.annee}</h3><div class="gros">${eur0(d.case_1AK)}</div><div class="doux">Frais réels, case 1AK</div>
+      <div style="margin-top:6px"><span class="puce ${reels ? "ok" : "ne"}">${reels ? "Frais réels conseillés" : "Abattement 10 % conseillé"}</span>
+      <span class="doux">${reels ? "+" + eur0(Math.max(0, d.case_1AK - d.abattement_10)) + " contre 10 %" : "10 % : " + eur0(d.abattement_10)}</span></div></div>` : ""}
+    <div class="carte" data-aller="ft"><h3>France Travail · 507 h</h3>
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span class="gros">${nb(ft.heures)} h</span>
+      <span class="puce ${ft.heures >= ft.objectif ? "ok" : "al"}">${ft.heures >= ft.objectif ? "Seuil atteint" : `Il manque ${nb(ft.manque)} h`}</span></div>
+      <div class="jauge"><i style="width:${pct}%"></i></div>
+      <div class="doux">${ft.anniversaire ? `Date anniversaire dans ${ft.jours_avant} jours` : `Du ${dfr(ft.debut)} au ${dfr(ft.fin)}`}</div></div>
+    <div class="carte"><h3>À faire</h3>${rappels.length ? rappels.map((r) => `<button class="ligne" data-aller="${esc(r.aller)}"><span class="g">${esc(r.texte)}</span><span class="fl">›</span></button>`).join("")
+      : `<div class="doux">Rien à faire, tout est à jour.</div>`}</div>
+    <div class="carte" data-aller="calendrier"><h3>${majuscule(MOIS[new Date().getMonth()])}</h3>
+      <div class="mini"><div><b>${ceMois.length}</b><span class="doux">contrat${ceMois.length > 1 ? "s" : ""}</span></div>
+      <div><b>${eur0(ceMois.reduce((t, c) => t + Number(c.brut || 0), 0))}</b><span class="doux">brut</span></div>
+      <div><b>${nb(ceMois.reduce((t, c) => t + joursEntre(c.date_debut, c.date_fin).length, 0))}</b><span class="doux">jours</span></div></div></div>
+    <div class="sync">${pied()}</div>`;
+}
+
+function pied() {
+  const g = DATA?.genere ? new Date(DATA.genere) : null;
+  const n = enAttente();
+  return `<span class="dot ${n || !EN_LIGNE ? "attente" : ""}"></span>${g ? `Données du PC : ${dcourt(iso(g))} à ${String(g.getHours()).padStart(2, "0")}:${String(g.getMinutes()).padStart(2, "0")}` : "Pas encore de données du PC"}${n ? ` · ${n} modification${n > 1 ? "s" : ""} en attente du PC` : ""}
+    · <button class="lien" data-synchro>Actualiser</button>`;
+}
+
+// ------------------------------------------------------------------ Calendrier
+function infoJours() {   // {date: {contrats:[], prepa:bool}}
+  const res = {};
+  for (const c of vue("contrats")) {
+    const prepa = new Set(jsonListe(c.jours_prepa));
+    for (const j of joursEntre(c.date_debut, c.date_fin)) {
+      res[j] = res[j] || { contrats: [], prepa: false, presta: false };
+      res[j].contrats.push(c);
+      if (prepa.has(j)) res[j].prepa = true; else res[j].presta = true;
+    }
+  }
+  return res;
+}
+
+function calendrier() {
+  const auj = new Date();
+  UI.cal = UI.cal || { a: auj.getFullYear(), m: auj.getMonth() };
+  const { a, m } = UI.cal;
+  const info = infoJours();
+  const premier = new Date(a, m, 1), decal = (premier.getDay() + 6) % 7, nbj = new Date(a, m + 1, 0).getDate();
+  const cle = (j) => `${a}-${String(m + 1).padStart(2, "0")}-${String(j).padStart(2, "0")}`;
+  let travailles = 0, prepas = 0;
+  for (let j = 1; j <= nbj; j++) { const x = info[cle(j)]; if (x) { travailles++; if (x.prepa && !x.presta) prepas++; } }
+  haut(`${majuscule(MOIS[m])} ${a}`, `${travailles} jour${travailles > 1 ? "s" : ""} travaillé${travailles > 1 ? "s" : ""}${prepas ? ` · ${prepas} prépa` : ""}`,
+    `<div class="nav-mois"><button id="m-prec" aria-label="Mois précédent">‹</button><button id="m-suiv" aria-label="Mois suivant">›</button></div>`);
+  const sel = UI.jour && UI.jour.startsWith(cle(1).slice(0, 7)) ? UI.jour : null;
+  let cases = ["L", "M", "M", "J", "V", "S", "D"].map((x) => `<span class="e">${x}</span>`).join("");
+  for (let i = 0; i < decal; i++) cases += `<span class="j v"></span>`;
+  for (let j = 1; j <= nbj; j++) {
+    const k = cle(j), x = info[k];
+    cases += `<button class="j ${x ? (x.presta ? "c" : "p") : ""} ${k === AUJ() ? "auj" : ""} ${k === sel ? "sel" : ""}" data-jour="${k}">${j}</button>`;
+  }
+  const jour = sel ? info[sel] : null;
+  const dj = sel ? new Date(sel + "T12:00") : null;
+  $("#ecran").innerHTML = `<div class="grille">${cases}</div>
+    <div class="doux"><span class="puce ac">Presta</span> <span class="puce pr">Prépa</span></div>
+    ${sel ? `<div class="carte"><h3>${majuscule(JOURS[dj.getDay()])} ${dj.getDate()} ${MOIS[dj.getMonth()]}</h3>
+      ${jour ? jour.contrats.map((c) => ligneContrat(c, sel)).join("") : `<div class="doux">Rien ce jour-là.</div>`}</div>
+      <button class="btn" data-nouveau="contrats" data-jour="${sel}">+ Nouveau contrat ce jour</button>`
+      : `<div class="doux" style="text-align:center">Touche un jour pour voir ou ajouter un contrat.</div>`}
+    <div class="sync">${pied()}</div>`;
+  $("#m-prec").onclick = () => { UI.cal = m ? { a, m: m - 1 } : { a: a - 1, m: 11 }; rendre(); };
+  $("#m-suiv").onclick = () => { UI.cal = m < 11 ? { a, m: m + 1 } : { a: a + 1, m: 0 }; rendre(); };
+  $$("[data-jour]", $("#ecran")).forEach((b) => b.tagName === "BUTTON" && b.classList.contains("j") && (b.onclick = () => { UI.jour = b.dataset.jour; rendre(); }));
+}
+
+function ligneContrat(c, jour) {
+  const prepa = jour && jsonListe(c.jours_prepa).includes(jour);
+  const qte = [Number(c.nb_cachets) ? `${nb(c.nb_cachets, 1).replace(",0", "")} cachet${c.nb_cachets > 1 ? "s" : ""}` : "", Number(c.nb_heures) ? `${nb(c.nb_heures)} h` : ""].filter(Boolean).join(" · ");
+  const s = c.suivi || {};
+  return `<button class="ligne" data-contrat="${esc(c.id)}"><span class="g"><b>${esc(c.employeur || "Sans employeur")}</b>
+    <span class="doux">${jour ? "" : `${dcourt(c.date_debut)}${c.date_fin && c.date_fin !== c.date_debut ? " au " + dcourt(c.date_fin) : ""} · `}${esc(c.intitule || c.metier || "")}${qte ? " · " + qte : ""}${prepa ? " · Prépa" : ""}</span></span>
+    <span class="d">${Number(c.brut) ? `<b>${eur0(c.brut)}</b><br>` : ""}${c._attente ? `<span class="puce ne">En attente</span>` : s.bulletin ? `<span class="puce ${s.bulletin.ok ? "ok" : "al"}">${s.bulletin.ok ? "Bulletin" : "Sans bulletin"}</span>` : ""}</span></button>`;
+}
+
+// ------------------------------------------------------------------ Ajouter
+function ajouter() {
+  haut("Ajouter", "Rangé tout seul par Régie", etatSynchro());
+  const recents = DEPOTS.filter((d) => Date.now() - new Date(d.date).getTime() < 7 * 864e5).slice(-8).reverse();
+  const ETAT = { envoi: ["ne", "Envoi…"], attente: ["ne", "En attente du PC"], range: ["ok", "Rangé"], erreur: ["al", "Pas envoyé"] };
+  $("#ecran").innerHTML = `
+    <button class="photo" data-photo><span class="rond"><i></i></span><b>Prendre en photo</b><span class="doux">ticket, facture, bulletin, AEM</span></button>
+    <button class="btn2" data-fichier><span>Choisir une photo ou un PDF</span><span class="fl">›</span></button>
+    ${recents.length ? `<div class="carte"><h3>Envoyés récemment</h3>${recents.map((d) => `<div class="ligne" data-depot="${esc(d.nom)}"><span class="g"><b>${esc(d.nom)}</b>
+      ${d.etat === "envoi" ? `<div class="progres"><i></i></div>` : ""}</span><span class="puce ${ETAT[d.etat][0]}">${ETAT[d.etat][1]}</span></div>`).join("")}</div>` : ""}
+    <button class="btn2" data-nouveau="contrats"><span>+ Nouveau contrat</span><span class="fl">›</span></button>
+    <button class="btn2" data-nouveau="frais"><span>+ Nouvelle facture</span><span class="fl">›</span></button>
+    <button class="btn2" data-nouveau="trajets"><span>+ Nouveau trajet</span><span class="fl">›</span></button>
+    <button class="btn2" data-nouveau="repas"><span>+ Nouveau repas</span><span class="fl">›</span></button>`;
+}
+
+// ------------------------------------------------------------------ Frais
+function kmRetenu(t) {
+  const km = (t.type_trajet || "domicile") === "domicile" && !Number(t.justifie) ? Math.min(Number(t.km_aller) || 0, 40) : Number(t.km_aller) || 0;
+  return km * (Number(t.aller_retour) ? 2 : 1) * (Number(t.nb_trajets) || 1);
+}
+
+function frais() {
+  const a = UI.annee, s = DATA.synthese?.[a];
+  haut("Frais réels", s ? `Total ${a} : ${eur0(s.total_frais_reels)}` : `${a}`,
+    `<div class="nav-mois"><button id="a-prec" aria-label="Année précédente">‹</button><button id="a-suiv" aria-label="Année suivante">›</button></div>`);
+  const seg = [["factures", "Factures"], ["km", "Km"], ["repas", "Repas"], ["fixes", "Fixes"]];
+  const deA = (d) => String(d || "").startsWith(String(a));
+  let corps = "";
+  if (UI.seg === "factures") {
+    const l = vue("frais").filter((f) => deA(f.date) || (!f.date && Number(f.annee) === a)).sort((x, y) => (y.date || "").localeCompare(x.date || ""));
+    corps = `<div class="carte"><h3>Factures · ${eur0(l.reduce((t, f) => t + Number(f.montant || 0) * (Number(f.part_pro ?? 100) / 100), 0))}</h3>
+      ${l.length ? l.map((f) => `<button class="ligne" data-edit="frais:${esc(f.id)}"><span class="g"><b>${esc(f.description || f.fournisseur || "Facture")}</b>
+        <span class="doux">${esc(f.categorie || "")} · ${dcourt(f.date)}</span></span><span class="d"><b>${eur(f.montant)}</b>
+        ${f._attente ? `<br><span class="puce ne">En attente</span>` : !f.document_id ? `<br><span class="puce al">Sans pièce</span>` : ""}</span></button>`).join("") : `<div class="vide">Aucune facture.</div>`}</div>
+      <button class="btn" data-nouveau="frais">+ Nouvelle facture</button>`;
+  } else if (UI.seg === "km") {
+    const l = vue("trajets").filter((t) => deA(t.date)).sort((x, y) => (y.date || "").localeCompare(x.date || ""));
+    corps = `<div class="carte"><h3>Trajets · ${nb(l.reduce((t, x) => t + kmRetenu(x), 0))} km${s ? " · " + eur0(s.km?.montant) : ""}</h3>
+      ${l.length ? l.slice(0, 150).map((t) => `<button class="ligne" data-edit="trajets:${esc(t.id)}"><span class="g"><b>${esc(t.arrivee || "Trajet")}</b>
+        <span class="doux">${dcourt(t.date)} · ${esc(t.motif || "")}</span></span><span class="d"><b>${t._attente && !Number(t.km_aller) ? "calcul sur le PC" : nb(kmRetenu(t)) + " km"}</b></span></button>`).join("") : `<div class="vide">Aucun trajet.</div>`}
+      ${s?.km?.formule ? `<div class="doux">${esc(s.km.formule)}</div>` : ""}</div>
+      <button class="btn" data-nouveau="trajets">+ Nouveau trajet</button>`;
+  } else if (UI.seg === "repas") {
+    const l = vue("repas").filter((r) => deA(r.date)).sort((x, y) => (y.date || "").localeCompare(x.date || ""));
+    corps = `<div class="carte"><h3>Repas · ${l.length}${s ? " · " + eur0(s.repas?.deductible) + " déductibles" : ""}</h3>
+      ${l.length ? l.map((r) => `<button class="ligne" data-edit="repas:${esc(r.id)}"><span class="g"><b>${esc(r.employeur || r.lieu || "Repas")}</b>
+        <span class="doux">${dcourt(r.date)}${r.lieu ? " · " + esc(r.lieu) : ""}</span></span><span class="d"><b>${eur(r.montant_paye)}</b></span></button>`).join("") : `<div class="vide">Aucun repas.</div>`}</div>
+      <button class="btn" data-nouveau="repas">+ Nouveau repas</button>`;
+  } else {
+    const l = vue("frais_fixes").filter((x) => !x.annee || Number(x.annee) === a);
+    corps = `<div class="carte"><h3>Frais fixes</h3>
+      ${l.length ? l.map((x) => `<button class="ligne" data-edit="frais_fixes:${esc(x.id)}"><span class="g"><b>${esc(x.libelle || x.nature || "Frais fixe")}</b>
+        <span class="doux">${x.periodicite === "an" ? "par an" : "par mois"} · ${nb(x.part_pro)} % pro</span></span><span class="d"><b>${eur(x.montant)}</b></span></button>`).join("") : `<div class="vide">Aucun frais fixe.</div>`}</div>
+      <button class="btn" data-nouveau="frais_fixes">+ Nouveau frais fixe</button>`;
+  }
+  $("#ecran").innerHTML = `<div class="seg">${seg.map(([k, l]) => `<button data-seg="${k}" class="${UI.seg === k ? "on" : ""}">${l}</button>`).join("")}</div>${corps}<div class="sync">${pied()}</div>`;
+  $$("[data-seg]").forEach((b) => (b.onclick = () => { UI.seg = b.dataset.seg; rendre(); }));
+  $("#a-prec").onclick = () => { UI.annee--; rendre(); };
+  $("#a-suiv").onclick = () => { UI.annee++; rendre(); };
+}
+
+// ------------------------------------------------------------------ Plus
+const PAGES = {
+  contrats: "Contrats", employeurs: "Employeurs", ft: "France Travail", impots: "Synthèse impôts", documents: "Documents", compte: "Compte",
+};
+function plus() {
+  if (UI.page) return PAGE[UI.page]();
+  haut("Plus", "", etatSynchro());
+  const l = (k, d = "") => `<button class="ligne" data-page="${k}"><span class="g">${PAGES[k]}</span><span class="fl">${d} ›</span></button>`;
+  $("#ecran").innerHTML = `
+    <div class="carte"><h3>Revenus</h3>${l("contrats")}${l("employeurs")}${l("ft")}</div>
+    <div class="carte"><h3>Impôts</h3>${l("impots")}${l("documents")}</div>
+    <div class="carte"><h3>Sur le PC seulement</h3><div class="doux">Calcul des km, lecture des PDF, dossier Récap, sauvegardes, réglages.</div></div>
+    <div class="carte"><h3>Compte</h3>${l("compte", DEMO ? "Démo" : DRIVE.nom)}</div>
+    <div class="sync">${pied()}</div>`;
+  $$("[data-page]").forEach((b) => (b.onclick = () => { UI.page = b.dataset.page; rendre(); }));
+}
+
+const PAGE = {
+  contrats() {
+    haut("Contrats", String(UI.annee), `<button class="lien" data-nouveau="contrats">+ Nouveau</button>`, "Plus");
+    const l = vue("contrats").filter((c) => String(c.date_debut || c.annee).startsWith(String(UI.annee))).sort((x, y) => (y.date_debut || "").localeCompare(x.date_debut || ""));
+    const parMois = {};
+    l.forEach((c) => (parMois[(c.date_debut || "").slice(0, 7)] = [...(parMois[(c.date_debut || "").slice(0, 7)] || []), c]));
+    $("#ecran").innerHTML = (l.length ? Object.entries(parMois).map(([m, cs]) => `<div class="carte"><h3>${m ? majuscule(MOIS[Number(m.slice(5, 7)) - 1]) : "Sans date"} · ${eur0(cs.reduce((t, c) => t + Number(c.brut || 0), 0))}</h3>
+      ${cs.map((c) => ligneContrat(c)).join("")}</div>`).join("") : `<div class="vide">Aucun contrat en ${UI.annee}.</div>`)
+      + `<div class="nav-mois" style="justify-content:center"><button id="a-prec">‹</button><button id="a-suiv">›</button></div>`;
+    $("#a-prec").onclick = () => { UI.annee--; rendre(); };
+    $("#a-suiv").onclick = () => { UI.annee++; rendre(); };
+  },
+  employeurs() {
+    haut("Employeurs", "", `<button class="lien" data-nouveau="employeurs">+ Nouveau</button>`, "Plus");
+    const l = vue("employeurs");
+    $("#ecran").innerHTML = `<div class="carte">${l.length ? l.map((e) => `<button class="ligne" data-edit="employeurs:${esc(e.id)}"><span class="g"><b>${esc(e.nom)}</b>
+      <span class="doux">${e.annee ? `${e.annee.contrats} contrat${e.annee.contrats > 1 ? "s" : ""} en ${DATA.annee} · ${eur0(e.annee.brut)}` : esc(e.adresse || "")}</span></span><span class="fl">›</span></button>`).join("") : `<div class="vide">Aucun employeur.</div>`}</div>`;
+  },
+  ft() {
+    haut("France Travail", "", "", "Plus");
+    const ft = DATA.france_travail || {}, pct = Math.min(100, (ft.heures || 0) / (ft.objectif || 507) * 100);
+    const droits = (DATA.droits_ft || []).slice().sort((x, y) => (y.date_debut || "").localeCompare(x.date_debut || ""));
+    const mois = (DATA.estimation_ft?.mois || []).filter((m) => m.jours_payes || m.net);
+    $("#ecran").innerHTML = `<div class="carte"><h3>507 h</h3><div class="gros">${nb(ft.heures)} h <span class="doux">sur ${ft.objectif || 507} h</span></div>
+      <div class="jauge"><i style="width:${pct}%"></i></div><div class="doux">Période du ${dfr(ft.debut)} au ${dfr(ft.fin)}${ft.anniversaire ? `. Date anniversaire dans ${ft.jours_avant} jours` : ""}.</div></div>
+      ${droits.length ? `<div class="carte"><h3>Mes droits</h3>${droits.map((d) => `<div class="ligne"><span class="g"><b>Depuis le ${dfr(d.date_debut)}</b>
+        <span class="doux">Annexe ${esc(d.annexe)}${d.fin || d.date_fin ? " · fin " + dfr(d.fin || d.date_fin) : ""}</span></span><span class="d"><b>${eur(d.aj_nette)}</b><br><span class="doux">net / jour</span></span></div>`).join("")}</div>` : ""}
+      ${mois.length ? `<div class="carte"><h3>Estimation ${DATA.annee}</h3>${mois.map((m) => `<div class="ligne"><span class="g">${majuscule(MOIS[Number(m.mois.slice(5, 7)) - 1])}
+        <span class="doux">${m.jours_payes} j payés</span></span><span class="d"><b>${eur0(m.net)}</b>${m.verse_net != null ? `<br><span class="doux">versé ${eur0(m.verse_net)}</span>` : ""}</span></div>`).join("")}</div>` : ""}
+      <div class="carte"><div class="doux">Les fiches de droits se saisissent sur le PC.</div></div>`;
+  },
+  impots() {
+    const a = UI.annee, s = DATA.synthese?.[a];
+    haut("Synthèse impôts", String(a), `<div class="nav-mois"><button id="a-prec">‹</button><button id="a-suiv">›</button></div>`, "Plus");
+    if (!s) { $("#ecran").innerHTML = `<div class="vide">Pas de synthèse pour ${a} sur le téléphone.</div>`; }
+    else {
+      const d = s.declaration;
+      $("#ecran").innerHTML = `<div class="carte"><h3>Déclaration</h3>
+        <div class="ligne"><span class="g">Case 1AJ, salaires</span><b>${eur0(d.case_1AJ)}</b></div>
+        <div class="ligne"><span class="g">Case 1AK, frais réels</span><b>${eur0(d.case_1AK)}</b></div>
+        ${d.case_1AP ? `<div class="ligne"><span class="g">Case 1AP, chômage</span><b>${eur0(d.case_1AP)}</b></div>` : ""}
+        <div class="ligne"><span class="g">Abattement de 10 %</span><b>${eur0(d.abattement_10)}</b></div>
+        <div class="ligne"><span class="g">Conseil</span><span class="puce ${d.conseil === "frais_reels" ? "ok" : "ne"}">${d.conseil === "frais_reels" ? `Frais réels, ${eur0(d.gain)} de moins imposés` : "Abattement 10 %"}</span></div></div>
+        ${(s.frais?.groupes || []).map(([g, tot, lignes]) => `<div class="carte"><h3>${esc(g)} · ${eur0(tot)}</h3>${lignes.map(([lib, m, det]) => `<div class="ligne"><span class="g">${esc(lib)}${det ? `<span class="doux"> · ${esc(det)}</span>` : ""}</span><span class="d">${eur(m)}</span></div>`).join("")}</div>`).join("")}`;
+    }
+    $("#a-prec").onclick = () => { UI.annee--; rendre(); };
+    $("#a-suiv").onclick = () => { UI.annee++; rendre(); };
+  },
+  documents() {
+    haut("Documents", "", "", "Plus");
+    const NOMS = { contrat: "Contrats", fiche_paie: "Bulletins", aem: "AEM", facture: "Factures", conges: "Congés Spectacles", indemnite: "France Travail", impots: "Impôts", autre: "Autres" };
+    const parType = {};
+    (DATA.documents || []).forEach((d) => (parType[d.type] = [...(parType[d.type] || []), d]));
+    $("#ecran").innerHTML = `<button class="btn" data-photo>Prendre une photo</button>`
+      + (Object.keys(parType).length ? Object.entries(parType).map(([t, ds]) => `<div class="carte"><h3>${NOMS[t] || esc(t)} · ${ds.length}</h3>
+        ${ds.slice(0, 30).map((d) => `<div class="ligne"><span class="g"><b>${esc(d.nom)}</b></span><span class="doux">${dcourt(d.date)}</span></div>`).join("")}</div>`).join("")
+        : `<div class="vide">Aucun document.</div>`)
+      + `<div class="carte"><div class="doux">L'aperçu des PDF et la vérification des documents se font sur le PC.</div></div>`;
+  },
+  compte() {
+    haut("Compte", "", "", "Plus");
+    const theme = stock.get(PFX + "theme") || "sombre";
+    $("#ecran").innerHTML = `<div class="carte"><h3>Drive</h3>
+      <div class="ligne"><span class="g">${DEMO ? "Démo, données inventées" : DRIVE.nom}</span><span class="puce ${DEMO ? "ne" : "ok"}">${DEMO ? "Démo" : "Connecté"}</span></div>
+      <div class="ligne"><span class="g">Dossier</span><span class="doux">Applications / Régie</span></div></div>
+      <div class="carte"><h3>Affichage</h3><div class="seg"><button data-theme="sombre" class="${theme === "sombre" ? "on" : ""}">Sombre</button><button data-theme="clair" class="${theme === "clair" ? "on" : ""}">Clair</button></div></div>
+      <button class="btn2" data-synchro><span>Actualiser maintenant</span></button>
+      ${enAttente() ? `<div class="carte"><div class="doux">${enAttente()} modification(s) attendent que Régie tourne sur le PC.</div></div>` : ""}
+      ${DEMO ? `<a class="btn2" href="./"><span>Quitter la démo</span></a>` : `<button class="danger" id="btn-deco">Se déconnecter</button>`}`;
+    $$("[data-theme]").forEach((b) => (b.onclick = () => { stock.set(PFX + "theme", b.dataset.theme); rendre(); }));
+    const d = $("#btn-deco");
+    if (d) d.onclick = () => { DRIVE.deconnecter(); stock.del(PFX + "donnees"); DATA = null; rendre(); };
+  },
+};
+
+// ------------------------------------------------------------------ formulaires
+function champ(nom, lib, val, type = "text", extra = "") {
+  if (type === "select") return `<label class="champ"><span>${lib}</span><select name="${nom}">${extra}</select></label>`;
+  if (type === "textarea") return `<label class="champ"><span>${lib}</span><textarea name="${nom}">${esc(val ?? "")}</textarea></label>`;
+  const num = type === "number" ? ` inputmode="decimal" step="any"` : "";
+  return `<label class="champ"><span>${lib}</span><input name="${nom}" type="${type}" value="${esc(val ?? "")}"${num} ${extra}></label>`;
+}
+const opts = (liste, v) => liste.map(([k, l]) => `<option value="${esc(k)}" ${String(k) === String(v ?? "") ? "selected" : ""}>${esc(l)}</option>`).join("");
+const caseC = (nom, lib, v) => `<label class="case"><input type="checkbox" name="${nom}" ${Number(v) ? "checked" : ""}> ${lib}</label>`;
+
+function ouvrirFeuille(titre, html, { surEnregistrer, surSupprimer, apres } = {}) {
+  const f = $("#feuille");
+  f.innerHTML = `<header><button type="button" id="f-annuler">Annuler</button><h2>${titre}</h2><button type="button" id="f-ok">OK</button></header>
+    <form autocomplete="off">${html}${surSupprimer ? `<button type="button" class="danger" id="f-suppr">Supprimer</button>` : ""}</form>`;
+  f.hidden = false;
+  const fermer = () => { f.hidden = true; f.innerHTML = ""; };
+  $("#f-annuler").onclick = fermer;
+  const ok = async () => { const form = $("form", f); if (!form.reportValidity()) return; if ((await surEnregistrer(form)) !== false) { fermer(); toast(DEMO ? "Enregistré (démo)" : "Enregistré, envoyé au PC"); } };
+  $("#f-ok").onclick = ok;
+  $("form", f).onsubmit = (e) => { e.preventDefault(); ok(); };
+  if (surSupprimer) $("#f-suppr").onclick = async () => { if (confirm("Supprimer ?")) { await surSupprimer(); fermer(); toast("Supprimé"); } };
+  apres?.($("form", f));
+}
+
+function lireForm(form, numeriques = [], cases = []) {
+  const d = {};
+  for (const el of form.elements) {
+    if (!el.name || el.dataset.ignore) continue;
+    if (cases.includes(el.name)) d[el.name] = el.checked ? 1 : 0;
+    else if (numeriques.includes(el.name)) d[el.name] = el.value === "" ? null : Number(String(el.value).replace(",", "."));
+    else d[el.name] = el.value.trim();
+  }
+  return d;
+}
+
+// Enregistre seulement ce qui a changé ; garde l'ancienne valeur pour repérer un conflit avec le PC
+async function sauverFiche(table, orig, d) {
+  if (!orig) return enregistrer(table, "creer", null, d);
+  const diff = {}, avant = {};
+  for (const [k, v] of Object.entries(d)) {
+    const a = orig[k];
+    const pareil = (a ?? "") === (v ?? "") || (a != null && v != null && a !== "" && v !== "" && !isNaN(a) && !isNaN(v) && Number(a) === Number(v));
+    if (!pareil) { diff[k] = v; avant[k] = a ?? null; }
+  }
+  if (!Object.keys(diff).length) return;
+  return enregistrer(table, "modifier", orig.id, diff, avant);
+}
+const supprimerFiche = (table, orig) => enregistrer(table, "supprimer", orig.id, {}, null);
+
+function formContrat(c, jourDefaut) {
+  const emps = [...new Set(vue("employeurs").map((e) => e.nom).concat(vue("contrats").map((x) => x.employeur)).filter(Boolean))].sort();
+  const deb = c?.date_debut || jourDefaut || AUJ();
+  let prepa = new Set(jsonListe(c?.jours_prepa));
+  const s = c?.suivi || {};
+  ouvrirFeuille(c ? "Contrat" : "Nouveau contrat", `
+    ${champ("employeur", "Employeur", c?.employeur, "text", `list="l-emp" required`)}<datalist id="l-emp">${emps.map((e) => `<option value="${esc(e)}">`).join("")}</datalist>
+    <div class="deux">${champ("date_debut", "Du", deb, "date", "required")}${champ("date_fin", "Au", c?.date_fin || deb, "date")}</div>
+    <div class="deux">${champ("metier", "Type", "", "select", opts([["artiste", "Artiste"], ["technicien", "Technicien"]], c?.metier || DATA.params?.metier_defaut))}${champ("intitule", "Intitulé", c?.intitule)}</div>
+    <div class="deux">${champ("nb_cachets", "Cachets", c?.nb_cachets ?? "", "number")}${champ("nb_heures", "Heures", c?.nb_heures ?? "", "number")}</div>
+    <div class="deux">${champ("brut", "Brut", c?.brut ?? "", "number")}${champ("net_imposable", "Net imposable", c?.net_imposable ?? "", "number")}</div>
+    <div class="deux">${champ("net", "Net payé", c?.net ?? "", "number")}${champ("defraiements", "Défraiements", c?.defraiements ?? "", "number")}</div>
+    <div class="titre-bloc">Jours : toucher pour passer en Prépa</div><div class="jours" id="jours-c"></div>
+    ${champ("lieu", "Lieu de la presta", c?.lieu)}
+    ${champ("nb_allers_retours", "Allers-retours (vide : un par jour)", c?.nb_allers_retours ?? "", "number")}
+    <div id="bloc-prepa">${champ("adresse_prepa", "Adresse de la prépa", c?.adresse_prepa)}</div>
+    <div class="doux">Les km sont calculés par Régie sur le PC.</div>
+    <div class="titre-bloc">Suivi</div>
+    ${caseC("bulletin_ok", "Bulletin reçu" + (s.bulletin?.auto ? " (document rattaché)" : ""), c?.bulletin_ok || (s.bulletin?.auto ? 1 : 0))}
+    ${caseC("aem_ok", "AEM reçue" + (s.aem?.auto ? " (document rattachée)" : ""), c?.aem_ok || (s.aem?.auto ? 1 : 0))}
+    ${caseC("paye", "Payé", c?.paye)}
+    ${caseC("conges_ok", "Congés Spectacles versés", c?.conges_ok)}
+    ${champ("notes", "Notes", c?.notes, "textarea")}
+    ${c?.docs?.length ? `<div class="titre-bloc">Documents rattachés</div><div class="doux">${c.docs.length} document(s), aperçu sur le PC.</div>` : ""}`, {
+    apres(form) {
+      const majJours = () => {
+        const js = joursEntre(form.date_debut.value, form.date_fin.value || form.date_debut.value);
+        prepa = new Set([...prepa].filter((j) => js.includes(j)));
+        $("#jours-c").innerHTML = js.length > 60 ? `<span class="doux">${js.length} jours</span>` : js.map((j) => `<button type="button" data-j="${j}" class="${prepa.has(j) ? "p" : ""}">${dcourt(j)}${prepa.has(j) ? " Prépa" : ""}</button>`).join("");
+        $$("#jours-c [data-j]").forEach((b) => (b.onclick = () => { prepa.has(b.dataset.j) ? prepa.delete(b.dataset.j) : prepa.add(b.dataset.j); majJours(); }));
+        $("#bloc-prepa").hidden = !prepa.size;
+      };
+      form.date_debut.onchange = () => { if (!form.date_fin.value || form.date_fin.value < form.date_debut.value) form.date_fin.value = form.date_debut.value; majJours(); };
+      form.date_fin.onchange = majJours;
+      majJours();
+    },
+    surEnregistrer(form) {
+      const d = lireForm(form, ["nb_cachets", "nb_heures", "brut", "net_imposable", "net", "defraiements", "nb_allers_retours"], ["bulletin_ok", "aem_ok", "paye", "conges_ok"]);
+      if (d.date_fin && d.date_fin < d.date_debut) { toast("La fin est avant le début"); return false; }
+      ["nb_cachets", "nb_heures", "brut", "net_imposable", "net", "defraiements"].forEach((k) => (d[k] = d[k] ?? 0));
+      if (s.bulletin?.auto && !c?.bulletin_ok) d.bulletin_ok = c?.bulletin_ok ?? 0;   // la case cochée par le document n'est pas une saisie
+      if (s.aem?.auto && !c?.aem_ok) d.aem_ok = c?.aem_ok ?? 0;
+      const js = joursEntre(d.date_debut, d.date_fin || d.date_debut);
+      d.jours_prepa = JSON.stringify(js.filter((j) => prepa.has(j)));
+      d.annee = Number(d.date_debut.slice(0, 4));
+      if (!c) d.document_ids = "[]";
+      return sauverFiche("contrats", c, d);
+    },
+    surSupprimer: c ? () => supprimerFiche("contrats", c) : null,
+  });
+}
+
+function formFacture(f) {
+  const cats = DATA.categories || ["Autre"];
+  ouvrirFeuille(f ? "Facture" : "Nouvelle facture", `
+    <div class="deux">${champ("date", "Date", f?.date || AUJ(), "date", "required")}${champ("montant", "Montant TTC", f?.montant ?? "", "number", "required")}</div>
+    ${champ("fournisseur", "Fournisseur", f?.fournisseur)}
+    ${champ("description", "Quoi", f?.description)}
+    ${champ("categorie", "Catégorie", "", "select", opts(cats.map((c) => [c, c]), f?.categorie || cats[0]))}
+    <div class="deux">${champ("part_pro", "Part pro (%)", f?.part_pro ?? 100, "number")}${champ("amorti_annees", "Amortir", "", "select", opts([[0, "Non"], [3, "Sur 3 ans"]], f?.amorti_annees || 0))}</div>
+    <div class="doux">Le justificatif : prends-le en photo depuis Ajouter, Régie le rattachera.</div>`, {
+    surEnregistrer(form) {
+      const d = lireForm(form, ["montant", "part_pro", "amorti_annees"]);
+      d.annee = Number(d.date.slice(0, 4));
+      return sauverFiche("frais", f, d);
+    },
+    surSupprimer: f ? () => supprimerFiche("frais", f) : null,
+  });
+}
+
+function formTrajet(t, jour) {
+  ouvrirFeuille(t ? "Trajet" : "Nouveau trajet", `
+    ${champ("date", "Date", t?.date || jour || AUJ(), "date", "required")}
+    ${champ("depart", "Départ", t?.depart ?? DATA.params?.adresse_domicile ?? "")}
+    ${champ("arrivee", "Arrivée", t?.arrivee, "text", "required")}
+    <div class="deux">${champ("km_aller", "Km aller (vide : calcul PC)", t?.km_aller || "", "number")}${champ("nb_trajets", "Nombre", t?.nb_trajets ?? 1, "number")}</div>
+    ${champ("type_trajet", "Type", "", "select", opts([["domicile", "Domicile - travail"], ["deplacement", "Déplacement (tournée…)"]], t?.type_trajet || "domicile"))}
+    ${caseC("aller_retour", "Aller-retour", t ? t.aller_retour : 1)}
+    ${caseC("justifie", "Plus de 40 km justifiés", t ? t.justifie : 1)}
+    ${champ("motif", "Motif", t?.motif)}`, {
+    surEnregistrer(form) {
+      const d = lireForm(form, ["km_aller", "nb_trajets"], ["aller_retour", "justifie"]);
+      d.km_aller = d.km_aller || 0; d.nb_trajets = d.nb_trajets || 1;
+      d.annee = Number(d.date.slice(0, 4));
+      return sauverFiche("trajets", t, d);
+    },
+    surSupprimer: t ? () => supprimerFiche("trajets", t) : null,
+  });
+}
+
+function formRepas(r, jour) {
+  const emps = [...new Set(vue("employeurs").map((e) => e.nom).filter(Boolean))].sort();
+  ouvrirFeuille(r ? "Repas" : "Nouveau repas", `
+    <div class="deux">${champ("date", "Date", r?.date || jour || AUJ(), "date", "required")}${champ("montant_paye", "Payé", r?.montant_paye ?? "", "number", "required")}</div>
+    ${champ("employeur", "Employeur", r?.employeur, "text", `list="l-emp2"`)}<datalist id="l-emp2">${emps.map((e) => `<option value="${esc(e)}">`).join("")}</datalist>
+    ${champ("lieu", "Lieu", r?.lieu)}
+    <div class="doux">Le remboursement de l'employeur suit la règle enregistrée sur le PC.</div>`, {
+    surEnregistrer(form) {
+      const d = lireForm(form, ["montant_paye"]);
+      d.annee = Number(d.date.slice(0, 4));
+      return sauverFiche("repas", r, d);
+    },
+    surSupprimer: r ? () => supprimerFiche("repas", r) : null,
+  });
+}
+
+function formFixe(x) {
+  ouvrirFeuille(x ? "Frais fixe" : "Nouveau frais fixe", `
+    ${champ("libelle", "Libellé", x?.libelle, "text", "required")}
+    ${champ("nature", "Nature", "", "select", opts([["abonnement", "Abonnement"], ["telephone", "Téléphone et internet"], ["logement", "Logement"]], x?.nature || "abonnement"))}
+    <div class="deux">${champ("montant", "Montant", x?.montant ?? "", "number", "required")}${champ("periodicite", "Par", "", "select", opts([["mois", "Mois"], ["an", "An"]], x?.periodicite || "mois"))}</div>
+    <div class="deux">${champ("part_pro", "Part pro (%)", x?.part_pro ?? 100, "number")}${champ("annee", "Année", x?.annee || UI.annee, "number")}</div>
+    <div class="deux">${champ("mois_debut", "Du mois", x?.mois_debut ?? 1, "number")}${champ("mois_fin", "Au mois", x?.mois_fin ?? 12, "number")}</div>`, {
+    surEnregistrer(form) {
+      const d = lireForm(form, ["montant", "part_pro", "annee", "mois_debut", "mois_fin"]);
+      if (!x) d.document_ids = "[]";
+      return sauverFiche("frais_fixes", x, d);
+    },
+    surSupprimer: x ? () => supprimerFiche("frais_fixes", x) : null,
+  });
+}
+
+function formEmployeur(e) {
+  ouvrirFeuille(e ? "Employeur" : "Nouvel employeur", `
+    ${champ("nom", "Nom", e?.nom, "text", "required")}
+    ${champ("adresse", "Adresse (prépa)", e?.adresse)}
+    ${champ("siret", "SIRET", e?.siret, "text", `inputmode="numeric"`)}
+    ${champ("contact", "Contact", e?.contact)}
+    ${champ("notes", "Notes", e?.notes, "textarea")}
+    ${e?.total ? `<div class="doux">Depuis le début : ${e.total.contrats} contrats, ${eur0(e.total.brut)} brut.</div>` : ""}`, {
+    surEnregistrer(form) { return sauverFiche("employeurs", e, lireForm(form)); },
+    surSupprimer: e ? () => supprimerFiche("employeurs", e) : null,
+  });
+}
+
+const FORMS = { contrats: formContrat, frais: formFacture, trajets: formTrajet, repas: formRepas, frais_fixes: formFixe, employeurs: formEmployeur };
+
+// ------------------------------------------------------------------ démarrage
+$$("#tabs button").forEach((b) => (b.onclick = () => { UI.tab = b.dataset.tab; UI.page = null; rendre(); }));
+
+async function demarrer() {
+  try {
+    if (await DRIVE.retourConnexion()) toast("Compte connecté");
+  } catch (e) { toast(e.message); }
+  rendre();
+  if (DRIVE.connecte()) await synchroniser();
+  setInterval(() => document.visibilityState === "visible" && synchroniser(), 60000);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && synchroniser());
+  window.addEventListener("online", () => synchroniser());
+  if ("serviceWorker" in navigator && !DEMO && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+demarrer();

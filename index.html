@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1116">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Régie">
+<meta name="referrer" content="no-referrer">
+<title>Régie</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="icon" href="icone-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="appli">
+  <header id="haut"></header>
+  <main id="ecran"></main>
+  <nav id="tabs">
+    <button data-tab="accueil"><i class="ic ic-accueil"></i>Accueil</button>
+    <button data-tab="calendrier"><i class="ic ic-cal"></i>Calendrier</button>
+    <button data-tab="ajouter" class="plus"><i></i>Ajouter</button>
+    <button data-tab="frais"><i class="ic ic-frais"></i>Frais</button>
+    <button data-tab="plus"><i class="ic ic-plus"></i>Plus</button>
+  </nav>
+</div>
+<div id="feuille" hidden></div>
+<div id="toast" hidden></div>
+<input type="file" id="in-photo" accept="image/*" capture="environment" hidden>
+<input type="file" id="in-fichier" accept="image/*,application/pdf" multiple hidden>
+<script src="config.js"></script>
+<script src="drive.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -168,13 +168,7 @@ function rendre() {
   rendre.dernier = UI.tab + UI.page;
   if (!DRIVE.pret() || !DRIVE.connecte()) { $("#tabs").hidden = true; return accueilConnexion(); }
   $("#tabs").hidden = false;
-  if (!DATA) {
-    haut("Régie", "", etatSynchro());
-    ecran.innerHTML = `<div class="bienvenue"><img src="icone-180.png" alt=""><b>Compte connecté</b>
-      <p class="doux">Les données arrivent quand Régie tourne sur le PC. Tu peux déjà envoyer des photos.</p>
-      <button class="btn" data-photo>Prendre une photo</button><button class="btn2" data-synchro><span>Vérifier maintenant</span></button></div>`;
-    return lier();
-  }
+  if (!DATA) DATA = { _vide: true, annee: new Date().getFullYear(), params: {}, rappels: [], france_travail: { heures: 0, objectif: 507, manque: 507 } };
   UI.annee = UI.annee || DATA.annee || new Date().getFullYear();
   ({ accueil, calendrier, ajouter, frais, plus })[UI.tab]();
   if (meme) ecran.scrollTop = garde; else ecran.scrollTop = 0;
@@ -225,14 +219,16 @@ function accueil() {
   const ceMois = vue("contrats").filter((c) => (c.date_debut || "").slice(0, 7) === mm);
   const rappels = DATA.rappels || [];
   $("#ecran").innerHTML = `
+    ${DATA._vide ? `<div class="carte"><h3>En attente du PC</h3><div class="doux">Les chiffres arrivent quand la nouvelle version de Régie tourne sur le PC. Tu peux déjà envoyer des photos et saisir des contrats.</div>
+      <button class="btn" data-photo style="margin-top:10px">Prendre une photo</button></div>` : ""}
     ${s ? `<div class="carte" data-aller="impots"><h3>Impôts ${DATA.annee}</h3><div class="gros">${eur0(d.case_1AK)}</div><div class="doux">Frais réels, case 1AK</div>
       <div style="margin-top:6px"><span class="puce ${reels ? "ok" : "ne"}">${reels ? "Frais réels conseillés" : "Abattement 10 % conseillé"}</span>
       <span class="doux">${reels ? "+" + eur0(Math.max(0, d.case_1AK - d.abattement_10)) + " contre 10 %" : "10 % : " + eur0(d.abattement_10)}</span></div></div>` : ""}
-    <div class="carte" data-aller="ft"><h3>France Travail · 507 h</h3>
+    ${DATA._vide ? "" : `<div class="carte" data-aller="ft"><h3>France Travail · 507 h</h3>
       <div style="display:flex;justify-content:space-between;align-items:baseline"><span class="gros">${nb(ft.heures)} h</span>
       <span class="puce ${ft.heures >= ft.objectif ? "ok" : "al"}">${ft.heures >= ft.objectif ? "Seuil atteint" : `Il manque ${nb(ft.manque)} h`}</span></div>
       <div class="jauge"><i style="width:${pct}%"></i></div>
-      <div class="doux">${ft.anniversaire ? `Date anniversaire dans ${ft.jours_avant} jours` : `Du ${dfr(ft.debut)} au ${dfr(ft.fin)}`}</div></div>
+      <div class="doux">${ft.anniversaire ? `Date anniversaire dans ${ft.jours_avant} jours` : `Du ${dfr(ft.debut)} au ${dfr(ft.fin)}`}</div></div>`}
     <div class="carte"><h3>À faire</h3>${rappels.length ? rappels.map((r) => `<button class="ligne" data-aller="${esc(r.aller)}"><span class="g">${esc(r.texte)}</span><span class="fl">›</span></button>`).join("")
       : `<div class="doux">Rien à faire, tout est à jour.</div>`}</div>
     <div class="carte" data-aller="calendrier"><h3>${majuscule(MOIS[new Date().getMonth()])}</h3>

@@ -93,9 +93,23 @@ label.champ textarea { min-height: 60px; resize: vertical; }
 .deux { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .case { display: flex; align-items: center; gap: 10px; padding: 8px 2px; }
 .case input { width: 20px; height: 20px; accent-color: var(--accent); }
-.jours { display: flex; flex-wrap: wrap; gap: 6px; }
-.jours button { min-width: 52px; padding: 8px 6px; border-radius: 8px; background: var(--s2); border: 1px solid var(--ligne); font-size: .8rem; }
-.jours button.p { background: var(--prepa-fond); color: var(--prepa); border-color: var(--prepa); }
+/* grille des jours d'un contrat : un jour touché = choisi ; une couleur par tarif */
+.trois { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.resume-c { font-size: .9rem; }
+.grille.gj .j { flex-direction: column; border: 1px solid var(--ligne); font-size: .85rem; min-height: 40px; }
+.grille.gj .j small { font-size: .55rem; line-height: 1; font-weight: 600; }
+.grille.gj .j.trav { background: var(--accent-doux); color: var(--accent); font-weight: 700; }
+.grille.gj .j.sel { outline: 3px solid var(--encre); outline-offset: -3px; }
+.t0 { --t: #2fc4b2; } .t1 { --t: #f3a654; } .t2 { --t: #7fb2ff; } .t3 { --t: #c792ea; } .t4 { --t: #ef7f8f; } .t5 { --t: #b9d36a; }
+.grille.gj .j.t0, .grille.gj .j.t1, .grille.gj .j.t2, .grille.gj .j.t3, .grille.gj .j.t4, .grille.gj .j.t5 {
+  background: color-mix(in srgb, var(--t) 28%, var(--surface)); border-color: var(--t); font-weight: 700; }
+.pastille { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: .75rem; font-weight: 700;
+  background: var(--t); color: #0f1116; }
+#gj-tarifs .ligne .doux { display: block; font-size: .75rem; }
+.gj-choix { display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid var(--ligne); border-radius: 12px; padding: 10px 12px; }
+.btn2.centre { justify-content: center; }
+label.champ.auto { opacity: .75; }
+label.champ.auto span::after { content: " · calculé"; }
 .titre-bloc { font-size: .75rem; color: var(--doux); text-transform: uppercase; letter-spacing: .04em; margin-top: 6px; }
 #toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 84px); transform: translateX(-50%); background: var(--encre); color: var(--fond);
   padding: 10px 16px; border-radius: 10px; font-size: .9rem; z-index: 20; max-width: 90vw; text-align: center; }

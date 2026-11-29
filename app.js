@@ -29,6 +29,21 @@ const joursEntre = (a, b) => {
   for (let i = 0; d <= f && i < 400; i++) { res.push(iso(d)); d.setDate(d.getDate() + 1); }
   return res;
 };
+// Jours travaillés d'un contrat : la grille (jours, tarifs) ; ancien contrat : tous les jours du « du » au « au »
+const tarifsDe = (c) => jsonListe(c?.tarifs).filter((x) => x && Array.isArray(x.jours) && x.jours.length)
+  .map((x) => ({ jours: [...new Set(x.jours)].sort(), heures: Number(x.heures) || 0, cachets: Number(x.cachets) || 0, brut_jour: Number(x.brut_jour) || 0 }));
+const joursDuContrat = (c) => {
+  const s = new Set(jsonListe(c?.jours).filter((j) => typeof j === "string"));
+  tarifsDe(c).forEach((x) => x.jours.forEach((j) => s.add(j)));
+  return s.size ? [...s].sort() : joursEntre(c?.date_debut, c?.date_fin);
+};
+const aDesTrous = (js) => js.length > 1 && js.length < joursEntre(js[0], js[js.length - 1]).length;
+// « 9, 10, 11 mars, 2 avril »
+const listeJours = (js) => {
+  const parMois = [];
+  js.forEach((j) => { const m = j.slice(0, 7), d = parMois[parMois.length - 1]; if (d && d.m === m) d.j.push(Number(j.slice(8))); else parMois.push({ m, j: [Number(j.slice(8))] }); });
+  return parMois.map((x) => `${x.j.join(", ")} ${MOIS[Number(x.m.slice(5)) - 1]}`).join(", ");
+};
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const jsonListe = (s) => { try { const v = JSON.parse(s || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
 
@@ -307,7 +322,7 @@ function accueil() {
     <div class="carte" data-aller="calendrier"><h3>${majuscule(MOIS[new Date().getMonth()])}</h3>
       <div class="mini"><div><b>${ceMois.length}</b><span class="doux">contrat${ceMois.length > 1 ? "s" : ""}</span></div>
       <div><b>${eur0(ceMois.reduce((t, c) => t + Number(c.brut || 0), 0))}</b><span class="doux">brut</span></div>
-      <div><b>${nb(ceMois.reduce((t, c) => t + joursEntre(c.date_debut, c.date_fin).length, 0))}</b><span class="doux">jours</span></div></div></div>
+      <div><b>${nb(ceMois.reduce((t, c) => t + joursDuContrat(c).length, 0))}</b><span class="doux">jours</span></div></div></div>
     <div class="sync">${pied()}</div>`;
 }
 
@@ -323,7 +338,7 @@ function infoJours() {   // {date: {contrats:[], prepa:bool}}
   const res = {};
   for (const c of vue("contrats")) {
     const prepa = new Set(jsonListe(c.jours_prepa));
-    for (const j of joursEntre(c.date_debut, c.date_fin)) {
+    for (const j of joursDuContrat(c)) {
       res[j] = res[j] || { contrats: [], prepa: false, presta: false };
       res[j].contrats.push(c);
       if (prepa.has(j)) res[j].prepa = true; else res[j].presta = true;
@@ -368,8 +383,10 @@ function ligneContrat(c, jour) {
   const prepa = jour && jsonListe(c.jours_prepa).includes(jour);
   const qte = [Number(c.nb_cachets) ? `${nb(c.nb_cachets, 1).replace(",0", "")} cachet${c.nb_cachets > 1 ? "s" : ""}` : "", Number(c.nb_heures) ? `${nb(c.nb_heures)} h` : ""].filter(Boolean).join(" · ");
   const s = c.suivi || {};
+  const js = joursDuContrat(c), nt = tarifsDe(c).length;
+  const quand = js.length ? `${dcourt(js[0])}${js.length > 1 ? " au " + dcourt(js[js.length - 1]) : ""}${aDesTrous(js) ? ` · ${js.length} jours` : ""}${nt > 1 ? ` · ${nt} tarifs` : ""} · ` : "";
   return `<button class="ligne" data-contrat="${esc(c.id)}"><span class="g"><b>${esc(c.employeur || "Sans employeur")}</b>
-    <span class="doux">${jour ? "" : `${dcourt(c.date_debut)}${c.date_fin && c.date_fin !== c.date_debut ? " au " + dcourt(c.date_fin) : ""} · `}${esc(c.intitule || c.metier || "")}${qte ? " · " + qte : ""}${prepa ? " · Prépa" : ""}</span></span>
+    <span class="doux">${jour ? "" : quand}${esc(c.intitule || c.metier || "")}${qte ? " · " + qte : ""}${prepa ? " · Prépa" : ""}</span></span>
     <span class="d">${Number(c.brut) ? `<b>${eur0(c.brut)}</b><br>` : ""}${c._attente ? `<span class="puce ne">En attente</span>` : s.bulletin ? `<span class="puce ${s.bulletin.ok ? "ok" : "al"}">${s.bulletin.ok ? "Bulletin" : "Sans bulletin"}</span>` : ""}</span></button>`;
 }
 
@@ -452,6 +469,15 @@ function plus() {
   $$("[data-page]").forEach((b) => (b.onclick = () => { UI.page = b.dataset.page; rendre(); }));
 }
 
+// Vue globale : « Du 09/03 au 20/11 · 42 jours · 310 h · 9 800 € »
+function resumeAnnee(l) {
+  const js = [...new Set(l.flatMap(joursDuContrat))].sort();
+  const h = l.reduce((t, c) => t + Number(c.nb_heures || 0), 0), ca = l.reduce((t, c) => t + Number(c.nb_cachets || 0), 0);
+  const b = l.reduce((t, c) => t + Number(c.brut || 0), 0);
+  return `<div class="carte"><h3>Total ${UI.annee}</h3><div class="resume-c">${js.length ? `Du ${dcourt(js[0])} au ${dcourt(js[js.length - 1])} · ` : ""}${js.length} jour${js.length > 1 ? "s" : ""}${h ? ` · ${nb(h, 1).replace(",0", "")} h` : ""}${ca ? ` · ${nb(ca, 1).replace(",0", "")} cachet${ca > 1 ? "s" : ""}` : ""} · <b>${eur0(b)}</b></div>
+    <div class="doux">${l.length} contrat${l.length > 1 ? "s" : ""}</div></div>`;
+}
+
 const PAGE = {
   contrats() {
     haut("Contrats", String(UI.annee), `<button class="lien" data-nouveau="contrats">+ Nouveau</button>`, "Plus");
@@ -459,7 +485,7 @@ const PAGE = {
     const parMois = {};
     l.forEach((c) => (parMois[(c.date_debut || "").slice(0, 7)] = [...(parMois[(c.date_debut || "").slice(0, 7)] || []), c]));
     $("#ecran").innerHTML = (l.length ? Object.entries(parMois).map(([m, cs]) => `<div class="carte"><h3>${m ? majuscule(MOIS[Number(m.slice(5, 7)) - 1]) : "Sans date"} · ${eur0(cs.reduce((t, c) => t + Number(c.brut || 0), 0))}</h3>
-      ${cs.map((c) => ligneContrat(c)).join("")}</div>`).join("") : `<div class="vide">Aucun contrat en ${UI.annee}.</div>`)
+      ${cs.map((c) => ligneContrat(c)).join("")}</div>`).join("") + resumeAnnee(l) : `<div class="vide">Aucun contrat en ${UI.annee}.</div>`)
       + `<div class="nav-mois centre-f"><button id="a-prec">‹</button><button id="a-suiv">›</button></div>`;
     $("#a-prec").onclick = () => { UI.annee--; rendre(); };
     $("#a-suiv").onclick = () => { UI.annee++; rendre(); };
@@ -650,19 +676,39 @@ async function sauverFiche(table, orig, d) {
 }
 const supprimerFiche = (table, orig) => enregistrer(table, "supprimer", orig.id, {}, null);
 
+// Contrat : grille des jours travaillés (avec des trous possibles) et un tarif par groupe de jours, comme sur le PC
 function formContrat(c, jourDefaut) {
   const emps = [...new Set(vue("employeurs").map((e) => e.nom).concat(vue("contrats").map((x) => x.employeur)).filter(Boolean))].sort();
-  const deb = c?.date_debut || jourDefaut || AUJ();
-  let prepa = new Set(jsonListe(c?.jours_prepa));
   const s = c?.suivi || {};
+  const G = {
+    jours: new Set(c ? joursDuContrat(c) : jourDefaut ? [jourDefaut] : []),
+    tarifs: tarifsDe(c),
+    sel: new Set(),
+  };
+  G.prepa = new Set(jsonListe(c?.jours_prepa).filter((j) => G.jours.has(j)));
+  G.mois = ([...G.jours].sort()[0] || jourDefaut || AUJ()).slice(0, 7);
+  const etat = () => JSON.stringify([[...G.jours].sort(), G.tarifs]);
+  const depart = etat();
+  const nbx = (v) => nb(v, 2).replace(/,?0+$/, "");
   ouvrirFeuille(c ? "Contrat" : "Nouveau contrat", `
     ${champ("employeur", "Employeur", c?.employeur, "text", `list="l-emp" required`)}<datalist id="l-emp">${emps.map((e) => `<option value="${esc(e)}">`).join("")}</datalist>
-    <div class="deux">${champ("date_debut", "Du", deb, "date", "required")}${champ("date_fin", "Au", c?.date_fin || deb, "date")}</div>
     <div class="deux">${champ("metier", "Type", "", "select", opts([["artiste", "Artiste"], ["technicien", "Technicien"]], c?.metier || DATA.params?.metier_defaut))}${champ("intitule", "Intitulé", c?.intitule)}</div>
+    <div class="titre-bloc">Jours travaillés</div>
+    <div class="resume-c" id="gj-resume"></div>
+    <div class="entre"><b id="gj-titre"></b><div class="nav-mois"><button type="button" id="gj-prec" aria-label="Mois précédent">‹</button><button type="button" id="gj-suiv" aria-label="Mois suivant">›</button></div></div>
+    <div class="grille gj" id="gj-grille"></div>
+    <div class="doux">Touche les jours, puis donne leur tarif.</div>
+    <div class="gj-choix" id="gj-choix" hidden>
+      <div class="entre"><b id="gj-nb"></b><button type="button" class="lien" id="gj-vider">Annuler</button></div>
+      <div class="doux" id="gj-quels"></div>
+      <div class="trois">${champ("gj_heures", "Heures (total)", "", "number", `data-ignore="1"`)}${champ("gj_cachets", "Cachets (total)", "", "number", `data-ignore="1"`)}${champ("gj_brut", "Brut par jour", "", "number", `data-ignore="1"`)}</div>
+      <div class="deux"><button type="button" class="btn" id="gj-appliquer">Appliquer</button><button type="button" class="btn2 centre" id="gj-prepa">Prépa</button></div>
+      <button type="button" class="danger" id="gj-retirer">Pas travaillé</button>
+    </div>
+    <div id="gj-tarifs"></div>
     <div class="deux">${champ("nb_cachets", "Cachets", c?.nb_cachets ?? "", "number")}${champ("nb_heures", "Heures", c?.nb_heures ?? "", "number")}</div>
     <div class="deux">${champ("brut", "Brut", c?.brut ?? "", "number")}${champ("net_imposable", "Net imposable", c?.net_imposable ?? "", "number")}</div>
     <div class="deux">${champ("net", "Net payé", c?.net ?? "", "number")}${champ("defraiements", "Défraiements", c?.defraiements ?? "", "number")}</div>
-    <div class="titre-bloc">Jours : toucher pour passer en Prépa</div><div class="jours" id="jours-c"></div>
     ${champ("lieu", "Lieu de la presta", c?.lieu)}
     ${champ("nb_allers_retours", "Allers-retours (vide : un par jour)", c?.nb_allers_retours ?? "", "number")}
     <div id="bloc-prepa">${champ("adresse_prepa", "Adresse de la prépa", c?.adresse_prepa)}</div>
@@ -675,26 +721,134 @@ function formContrat(c, jourDefaut) {
     ${champ("notes", "Notes", c?.notes, "textarea")}
     ${c?.docs?.length ? `<div class="titre-bloc">Documents rattachés</div><div class="doux">${c.docs.length} document(s), aperçu sur le PC.</div>` : ""}`, {
     apres(form) {
-      const majJours = () => {
-        const js = joursEntre(form.date_debut.value, form.date_fin.value || form.date_debut.value);
-        prepa = new Set([...prepa].filter((j) => js.includes(j)));
-        $("#jours-c").innerHTML = js.length > 60 ? `<span class="doux">${js.length} jours</span>` : js.map((j) => `<button type="button" data-j="${j}" class="${prepa.has(j) ? "p" : ""}">${dcourt(j)}${prepa.has(j) ? " Prépa" : ""}</button>`).join("");
-        $$("#jours-c [data-j]").forEach((b) => (b.onclick = () => { prepa.has(b.dataset.j) ? prepa.delete(b.dataset.j) : prepa.add(b.dataset.j); majJours(); }));
-        $("#bloc-prepa").hidden = !prepa.size;
+      const e = form.elements;
+      const tarifDe = (j) => G.tarifs.findIndex((x) => x.jours.includes(j));
+      const avec = (k) => G.tarifs.some((x) => x[k]);
+      const somme = (f) => +G.tarifs.reduce((n, x) => n + f(x), 0).toFixed(2);
+      // enlève des jours de leur tarif (heures et cachets du groupe au prorata) et, si retirer, des jours travaillés
+      const enlever = (jours, retirer) => {
+        G.tarifs.forEach((x) => {
+          const reste = x.jours.filter((j) => !jours.includes(j));
+          if (reste.length !== x.jours.length) {
+            const part = reste.length / x.jours.length;
+            x.heures = +(x.heures * part).toFixed(2); x.cachets = +(x.cachets * part).toFixed(2); x.jours = reste;
+          }
+        });
+        G.tarifs = G.tarifs.filter((x) => x.jours.length);
+        if (retirer) jours.forEach((j) => { G.jours.delete(j); G.prepa.delete(j); });
       };
-      form.date_debut.onchange = () => { if (!form.date_fin.value || form.date_fin.value < form.date_debut.value) form.date_fin.value = form.date_debut.value; majJours(); };
-      form.date_fin.onchange = majJours;
-      majJours();
+      const dessiner = () => {
+        const [an, m] = G.mois.split("-").map(Number);
+        $("#gj-titre").textContent = `${majuscule(MOIS[m - 1])} ${an}`;
+        const nbj = new Date(an, m, 0).getDate(), decal = (new Date(an, m - 1, 1).getDay() + 6) % 7;
+        let h = ["L", "M", "M", "J", "V", "S", "D"].map((x) => `<span class="e">${x}</span>`).join("") + `<span class="j v"></span>`.repeat(decal);
+        for (let d = 1; d <= nbj; d++) {
+          const j = `${G.mois}-${String(d).padStart(2, "0")}`, i = tarifDe(j);
+          const cls = ["j", G.jours.has(j) ? (i >= 0 ? `t${i % 6}` : "trav") : "", G.sel.has(j) ? "sel" : "", j === AUJ() ? "auj" : ""].filter(Boolean).join(" ");
+          h += `<button type="button" class="${cls}" data-j="${j}">${d}${G.prepa.has(j) ? `<small>prépa</small>` : ""}</button>`;
+        }
+        $("#gj-grille").innerHTML = h;
+        $$("#gj-grille [data-j]").forEach((b) => (b.onclick = () => {
+          G.sel.has(b.dataset.j) ? G.sel.delete(b.dataset.j) : G.sel.add(b.dataset.j);
+          b.classList.toggle("sel");
+          panneau();
+        }));
+        panneau();
+        synchro();
+      };
+      const panneau = () => {
+        const sel = [...G.sel].sort();
+        $("#gj-choix").hidden = !sel.length;
+        if (sel.length) {
+          $("#gj-nb").textContent = `${sel.length} jour${sel.length > 1 ? "s" : ""} choisi${sel.length > 1 ? "s" : ""}`;
+          $("#gj-quels").textContent = sel.length <= 8 ? listeJours(sel) : `du ${dcourt(sel[0])} au ${dcourt(sel[sel.length - 1])}`;
+          // jours choisis tous du même tarif : ses valeurs sont proposées
+          const ts = new Set(sel.map(tarifDe)), x = ts.size === 1 ? G.tarifs[[...ts][0]] : null, part = x ? sel.length / x.jours.length : 0;
+          e.gj_heures.value = x && x.heures ? +(x.heures * part).toFixed(2) : "";
+          e.gj_cachets.value = x && x.cachets ? +(x.cachets * part).toFixed(2) : "";
+          e.gj_brut.value = x && x.brut_jour ? x.brut_jour : "";
+          $("#gj-prepa").textContent = sel.every((j) => G.prepa.has(j)) ? "Pas en prépa" : "Prépa";
+        }
+        const lignes = G.tarifs.map((x, i) => {
+          const n = x.jours.length;
+          const quoi = [`${n} jour${n > 1 ? "s" : ""}`, x.heures && nbx(x.heures) + " h", x.cachets && nbx(x.cachets) + " cachet" + (x.cachets > 1 ? "s" : ""), x.brut_jour && eur(x.brut_jour) + "/j"].filter(Boolean).join(" · ");
+          return `<button type="button" class="ligne" data-t="${i}"><span class="pastille t${i % 6}">${"ABCDEF"[i % 6]}</span><span class="g">${quoi}<span class="doux">${esc(listeJours(x.jours))}</span></span><b>${x.brut_jour ? eur(x.brut_jour * n) : ""}</b></button>`;
+        });
+        const sans = [...G.jours].filter((j) => tarifDe(j) < 0).length;
+        if (sans && G.tarifs.length) lignes.push(`<div class="doux">${sans} jour${sans > 1 ? "s" : ""} sans tarif</div>`);
+        $("#gj-tarifs").innerHTML = lignes.length ? `<div class="titre-bloc">Tarifs</div>${lignes.join("")}` : "";
+        $$("#gj-tarifs [data-t]").forEach((b) => (b.onclick = () => {
+          const x = G.tarifs[b.dataset.t];
+          G.sel = new Set(x.jours); G.mois = x.jours[0].slice(0, 7);
+          dessiner();
+        }));
+      };
+      // grille → totaux du contrat et résumé « Du … au … · jours · h · € »
+      const synchro = () => {
+        if (avec("heures")) e.nb_heures.value = somme((x) => x.heures);
+        if (avec("cachets")) e.nb_cachets.value = somme((x) => x.cachets);
+        const brutAuto = G.tarifs.length && G.tarifs.every((x) => x.brut_jour);
+        if (brutAuto) e.brut.value = somme((x) => x.brut_jour * x.jours.length);
+        [["nb_heures", avec("heures")], ["nb_cachets", avec("cachets")], ["brut", brutAuto]].forEach(([k, auto]) => {
+          e[k].readOnly = !!auto;
+          e[k].closest("label").classList.toggle("auto", !!auto);
+        });
+        resume();
+        $("#bloc-prepa").hidden = !G.prepa.size;
+      };
+      const resume = () => {
+        const js = [...G.jours].sort(), h = Number(e.nb_heures.value) || 0, ca = Number(e.nb_cachets.value) || 0, b = Number(e.brut.value) || 0;
+        $("#gj-resume").innerHTML = js.length ? `${js.length > 1 ? `Du ${dcourt(js[0])} au ${dcourt(js[js.length - 1])}` : `Le ${dcourt(js[0])}`} · ${js.length} jour${js.length > 1 ? "s" : ""}${aDesTrous(js) ? " (avec des trous)" : ""}${h ? ` · ${nbx(h)} h` : ""}${ca ? ` · ${nbx(ca)} cachet${ca > 1 ? "s" : ""}` : ""}${b ? ` · <b>${eur(b)}</b>` : ""}`
+          : `<span class="doux">Aucun jour choisi.</span>`;
+      };
+      $("#gj-prec").onclick = () => { const [an, m] = G.mois.split("-").map(Number), d = new Date(an, m - 2, 1); G.mois = iso(d).slice(0, 7); dessiner(); };
+      $("#gj-suiv").onclick = () => { const [an, m] = G.mois.split("-").map(Number), d = new Date(an, m, 1); G.mois = iso(d).slice(0, 7); dessiner(); };
+      $("#gj-vider").onclick = () => { G.sel.clear(); dessiner(); };
+      const appliquer = () => {
+        const sel = [...G.sel].sort();
+        if (!sel.length) return;
+        const v = (el) => Number(String(el.value).replace(",", ".")) || 0;
+        const heures = v(e.gj_heures), cachets = v(e.gj_cachets), brut_jour = v(e.gj_brut);
+        enlever(sel, false);
+        sel.forEach((j) => G.jours.add(j));
+        if (heures || cachets || brut_jour) {
+          // même tarif par jour qu'un groupe existant : les jours le rejoignent
+          const n = sel.length, pareil = G.tarifs.find((x) => x.brut_jour === brut_jour
+            && Math.abs(x.heures / x.jours.length - heures / n) < 0.01 && Math.abs(x.cachets / x.jours.length - cachets / n) < 0.01);
+          if (pareil) { pareil.jours = [...pareil.jours, ...sel].sort(); pareil.heures += heures; pareil.cachets += cachets; }
+          else G.tarifs.push({ jours: sel, heures, cachets, brut_jour });
+        }
+        G.sel.clear();
+        dessiner();
+      };
+      $("#gj-appliquer").onclick = appliquer;
+      [e.gj_heures, e.gj_cachets, e.gj_brut].forEach((el) => (el.onkeydown = (ev) => { if (ev.key === "Enter") { ev.preventDefault(); appliquer(); } }));
+      $("#gj-prepa").onclick = () => {
+        const sel = [...G.sel], tous = sel.every((j) => G.prepa.has(j));
+        sel.forEach((j) => { G.jours.add(j); tous ? G.prepa.delete(j) : G.prepa.add(j); });
+        G.sel.clear();
+        dessiner();
+      };
+      $("#gj-retirer").onclick = () => { enlever([...G.sel], true); G.sel.clear(); dessiner(); };
+      ["nb_heures", "nb_cachets", "brut"].forEach((k) => (e[k].oninput = resume));
+      dessiner();
     },
     surEnregistrer(form) {
+      const js = [...G.jours].sort();
+      if (!js.length) { toast("Choisis au moins un jour"); return false; }
       const d = lireForm(form, ["nb_cachets", "nb_heures", "brut", "net_imposable", "net", "defraiements", "nb_allers_retours"], ["bulletin_ok", "aem_ok", "paye", "conges_ok"]);
-      if (d.date_fin && d.date_fin < d.date_debut) { toast("La fin est avant le début"); return false; }
       ["nb_cachets", "nb_heures", "brut", "net_imposable", "net", "defraiements"].forEach((k) => (d[k] = d[k] ?? 0));
       if (s.bulletin?.auto && !c?.bulletin_ok) d.bulletin_ok = c?.bulletin_ok ?? 0;   // la case cochée par le document n'est pas une saisie
       if (s.aem?.auto && !c?.aem_ok) d.aem_ok = c?.aem_ok ?? 0;
-      const js = joursEntre(d.date_debut, d.date_fin || d.date_debut);
-      d.jours_prepa = JSON.stringify(js.filter((j) => prepa.has(j)));
-      d.annee = Number(d.date_debut.slice(0, 4));
+      if (!c || etat() !== depart) {   // grille changée : jours, tarifs et dates envoyés (le PC refait les totaux)
+        d.jours = JSON.stringify(js);
+        d.tarifs = G.tarifs.length ? JSON.stringify(G.tarifs) : "";
+        d.date_debut = js[0];
+        d.date_fin = js[js.length - 1];
+        d.annee = Number(js[0].slice(0, 4));
+      }
+      const prepa = JSON.stringify(js.filter((j) => G.prepa.has(j)));
+      d.jours_prepa = c && prepa === JSON.stringify(jsonListe(c.jours_prepa)) ? c.jours_prepa : prepa;
       if (!c) d.document_ids = "[]";
       return sauverFiche("contrats", c, d);
     },

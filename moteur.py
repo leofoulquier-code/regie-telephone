@@ -37,7 +37,7 @@ def _module_vide(nom):
 
 for _nom in ("reportlab", "reportlab.lib", "reportlab.lib.colors", "reportlab.lib.pagesizes", "reportlab.lib.styles",
              "reportlab.lib.units", "reportlab.platypus", "requests", "webview", "pdfplumber", "pypdfium2",
-             "rapidocr_onnxruntime", "llama_cpp"):
+             "rapidocr_onnxruntime"):
     _module_vide(_nom)
 sys.modules["reportlab.lib"].colors = sys.modules["reportlab.lib.colors"]
 # valeurs utilisées dans des calculs au chargement des modules (largeurs de colonnes, format de page)

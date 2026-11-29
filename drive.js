@@ -6,10 +6,12 @@
 
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const hasard = (n = 32) => b64url(crypto.getRandomValues(new Uint8Array(n)));
-const stock = {
-  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* stockage plein ou bloqué */ } },
-  del(k) { try { localStorage.removeItem(k); } catch (e) { /* rien */ } },
+const stock = window.Coffre.stock;   // chiffré par le code de verrouillage (coffre.js)
+// le temps d'un aller-retour chez Microsoft, dans cet onglet seulement (jamais gardé)
+const session = {
+  get(k) { try { return JSON.parse(sessionStorage.getItem(k)); } catch (e) { return null; } },
+  set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* rien */ } },
+  del(k) { try { sessionStorage.removeItem(k); } catch (e) { /* rien */ } },
 };
 
 class ErreurDrive extends Error {
@@ -29,7 +31,7 @@ const OneDrive = {
     const verif = hasard(48);
     const defi = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verif)));
     const etat = hasard(16);
-    stock.set("regie-pkce", { verif, etat });
+    session.set("regie-pkce", { verif, etat });
     const p = new URLSearchParams({
       client_id: this.cfg.clientId, response_type: "code", redirect_uri: this.retour, scope: this.SCOPES,
       code_challenge: defi, code_challenge_method: "S256", state: etat, prompt: "select_account",
@@ -38,13 +40,14 @@ const OneDrive = {
   },
 
   // Au retour de la page Microsoft : échange le code contre les jetons. Renvoie true si une connexion vient d'aboutir.
+  enRetour() { const q = new URLSearchParams(location.search); return !!(q.get("code") || q.get("error")); },
   async retourConnexion() {
     const q = new URLSearchParams(location.search);
     if (!q.get("code") && !q.get("error")) return false;
     history.replaceState(null, "", this.retour);
     if (q.get("error")) throw new ErreurDrive("Connexion refusée : " + (q.get("error_description") || q.get("error")));
-    const pkce = stock.get("regie-pkce");
-    stock.del("regie-pkce");
+    const pkce = session.get("regie-pkce");
+    session.del("regie-pkce");
     if (!pkce || pkce.etat !== q.get("state")) throw new ErreurDrive("Connexion interrompue, recommence.");
     await this._jetons({ grant_type: "authorization_code", code: q.get("code"), redirect_uri: this.retour, code_verifier: pkce.verif });
     return true;
@@ -85,6 +88,21 @@ const OneDrive = {
     if (r.status === 404) return null;
     if (!r.ok) throw new ErreurDrive("Lecture impossible (" + r.status + ")", r.status);
     return r.text();
+  },
+
+  async lireOctets(chemin) {   // ArrayBuffer, ou null si le fichier n'existe pas
+    const r = await this._req(`${this.GRAPH}:/${this._chemin(chemin)}:/content`);
+    if (r.status === 404) return null;
+    if (!r.ok) throw new ErreurDrive("Lecture impossible (" + r.status + ")", r.status);
+    return r.arrayBuffer();
+  },
+
+  async info(chemin) {   // {taille, date} ou null
+    const r = await this._req(`${this.GRAPH}:/${this._chemin(chemin)}?$select=size,lastModifiedDateTime`);
+    if (r.status === 404) return null;
+    if (!r.ok) throw new ErreurDrive("Lecture impossible (" + r.status + ")", r.status);
+    const j = await r.json();
+    return { taille: j.size, date: j.lastModifiedDateTime };
   },
 
   async lister(dossier) {   // [{nom, taille, date}] ; [] si le dossier n'existe pas
@@ -128,6 +146,7 @@ const Demo = {
   connecte() { return true; },
   async connecter() {},
   async retourConnexion() { return false; },
+  enRetour() { return false; },
   deconnecter() {},
   async lire(chemin) {
     if (chemin === "donnees.json") {
@@ -139,6 +158,12 @@ const Demo = {
     }
     return this.fichiers[chemin] ? await this.fichiers[chemin].text() : null;
   },
+  async lireOctets(chemin) {
+    if (chemin !== "base.db") return null;
+    const r = await fetch("demo.db");
+    return r.ok ? r.arrayBuffer() : null;
+  },
+  async info(chemin) { return chemin === "base.db" ? { taille: 1, date: "demo-1" } : null; },
   async lister(dossier) {
     return Object.keys(this.fichiers).filter((k) => k.startsWith(dossier + "/")).map((k) => ({ nom: k.slice(dossier.length + 1), taille: this.fichiers[k].size }));
   },

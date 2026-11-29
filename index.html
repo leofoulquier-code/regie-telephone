@@ -9,6 +9,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Régie">
 <meta name="referrer" content="no-referrer">
+<!-- seul Microsoft (compte, OneDrive) peut être contacté. Aucun script venu d'ailleurs, aucun style écrit dans le HTML. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; manifest-src 'self'; connect-src 'self' https://login.microsoftonline.com https://graph.microsoft.com https://api.onedrive.com https://*.1drv.com https://*.microsoftpersonalcontent.com https://*.livefilestore.com https://*.sharepoint.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Régie</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
@@ -32,7 +34,9 @@
 <input type="file" id="in-photo" accept="image/*" capture="environment" hidden>
 <input type="file" id="in-fichier" accept="image/*,application/pdf" multiple hidden>
 <script src="config.js"></script>
+<script src="coffre.js"></script>
 <script src="drive.js"></script>
+<script src="calcul.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

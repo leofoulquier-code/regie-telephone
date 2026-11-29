@@ -103,3 +103,12 @@ label.champ textarea { min-height: 60px; resize: vertical; }
 .bienvenue img { width: 88px; height: 88px; border-radius: 20px; margin: 0 auto; }
 .progres { height: 4px; background: var(--neutre); border-radius: 4px; overflow: hidden; margin-top: 6px; }
 .progres i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .2s; }
+/* classes à la place des styles écrits dans le HTML (la règle de sécurité de la page les interdit) */
+.sans-marge { margin: 0; }
+.espace-haut { margin-top: 10px; }
+.espace-haut-p { margin-top: 6px; }
+.entre { display: flex; justify-content: space-between; align-items: baseline; }
+.centre { text-align: center; }
+.centre-f { justify-content: center; }
+.code { width: 100%; font-size: 1.8rem; text-align: center; letter-spacing: .4em; padding: 12px; border-radius: 12px;
+  border: 1px solid var(--ligne); background: var(--s2); color: inherit; }

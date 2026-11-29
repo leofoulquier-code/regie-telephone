@@ -1,8 +1,11 @@
 // Régie sur téléphone : lit les données écrites par Régie (PC) dans le drive, et y dépose photos et modifications.
-// Le PC applique les modifications (même règles, km calculés là-bas) puis réécrit les données.
+// Le moteur de calcul (calcul.js, même code Python que le PC) refait tous les chiffres ici, même PC éteint.
+// Quand le PC tourne, il applique les modifications (mêmes règles) puis réécrit les données.
 "use strict";
 
 const { OneDrive, Demo, stock, ErreurDrive } = window.Drives;
+const Moteur = window.Moteur;
+const Coffre = window.Coffre;
 const DEMO = new URLSearchParams(location.search).has("demo");
 const DRIVE = DEMO ? Demo : OneDrive;
 const PFX = DEMO ? "regie-demo-" : "regie-";
@@ -26,13 +29,23 @@ const joursEntre = (a, b) => {
   for (let i = 0; d <= f && i < 400; i++) { res.push(iso(d)); d.setDate(d.getDate() + 1); }
   return res;
 };
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const jsonListe = (s) => { try { const v = JSON.parse(s || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
 
 // ------------------------------------------------------------------ état
-let DATA = stock.get(PFX + "donnees");        // instantané écrit par le PC
-let FILE = stock.get(PFX + "file") || [];      // modifications pas encore envoyées
-let ENVOYES = stock.get(PFX + "envoyes") || []; // envoyées, pas encore appliquées par le PC : [{nom, temps, ops}]
-let DEPOTS = stock.get(PFX + "depots") || [];  // photos et fichiers envoyés : [{nom, date, etat}]
+let SNAP = null;      // instantané écrit par le PC
+let DATA = null;      // ce que la page affiche : SNAP, ou le résultat du moteur
+let CALC_N = 0;       // nombre de modifications déjà comprises dans DATA (moteur)
+let FILE = [];        // modifications pas encore envoyées
+let ENVOYES = [];     // envoyées, pas encore appliquées par le PC : [{nom, temps, ops}]
+let DEPOTS = [];      // photos et fichiers envoyés : [{nom, date, etat}]
+function chargerEtat() {   // après déverrouillage : tout est chiffré sur le téléphone
+  SNAP = DATA = stock.get(PFX + "donnees");
+  FILE = stock.get(PFX + "file") || [];
+  ENVOYES = stock.get(PFX + "envoyes") || [];
+  DEPOTS = stock.get(PFX + "depots") || [];
+  CALC_N = 0;
+}
 let EN_LIGNE = true, SYNCHRO_EN_COURS = false;
 const UI = { tab: "accueil", page: null, cal: null, jour: null, seg: "factures", annee: null };
 const sauver = () => { stock.set(PFX + "file", FILE); stock.set(PFX + "envoyes", ENVOYES); stock.set(PFX + "depots", DEPOTS.slice(-30)); };
@@ -43,26 +56,67 @@ function toast(msg) {
   clearTimeout(toast.m); toast.m = setTimeout(() => (t.hidden = true), 2800);
 }
 
-// Les données vues par la page = instantané du PC + modifications en attente
+const enCours = () => [...ENVOYES.flatMap((e) => e.ops), ...FILE];   // pas encore appliquées par le PC
+
+// Numéro local d'une fiche créée sur le téléphone (moteur) <-> son identifiant provisoire « tmp-… »
+const versTmp = (table, id) => DATA?.ids_locaux?.[table]?.[String(id)] || id;
+function versLocal(table, id) {
+  const l = DATA?.ids_locaux?.[table] || {};
+  return Object.keys(l).find((k) => l[k] === id) ?? id;
+}
+
+// Les données vues par la page = résultat du moteur (ou instantané du PC) + modifications pas encore calculées
 function vue(table) {
   let lignes = (DATA?.[table] || []).map((x) => ({ ...x }));
-  for (const op of [...ENVOYES.flatMap((e) => e.ops), ...FILE]) {
+  const ops = enCours();
+  if (DATA?.moteur) {
+    const touchees = new Set(ops.slice(0, CALC_N).filter((o) => o.table === table).map((o) => String(versLocal(table, o.id))));
+    lignes.forEach((x) => { if (touchees.has(String(x.id))) x._attente = true; });
+  }
+  for (const op of DATA?.moteur ? ops.slice(CALC_N) : ops) {
     if (op.table !== table) continue;
-    if (op.op === "creer") lignes.push({ ...op.donnees, id: op.id, _attente: true });
-    else if (op.op === "modifier") lignes = lignes.map((x) => (String(x.id) === String(op.id) ? { ...x, ...op.donnees, _attente: true } : x));
-    else if (op.op === "supprimer") lignes = lignes.filter((x) => String(x.id) !== String(op.id));
+    const id = DATA?.moteur ? versLocal(table, op.id) : op.id;
+    if (op.op === "creer") lignes.push({ ...op.donnees, id, _attente: true });
+    else if (op.op === "modifier") lignes = lignes.map((x) => (String(x.id) === String(id) ? { ...x, ...op.donnees, _attente: true } : x));
+    else if (op.op === "supprimer") lignes = lignes.filter((x) => String(x.id) !== String(id));
   }
   return lignes;
+}
+
+// Refait tous les calculs avec le moteur (base du PC + modifications du téléphone)
+async function recalculer() {
+  if (Moteur.etat !== "pret") return;
+  if (recalculer.cours) { recalculer.encore = true; return; }
+  recalculer.cours = true;
+  try {
+    do {
+      recalculer.encore = false;
+      const ops = enCours();
+      const d = await Moteur.calculer(ops, {});
+      if (d && !recalculer.encore) {
+        d.genere = SNAP?.genere || d.genere;
+        d.base_sha = SNAP?.base_sha;
+        DATA = d; CALC_N = ops.length;
+        rendre();
+      }
+    } while (recalculer.encore);
+  } catch (e) {
+    console.warn("Calcul :", e.message);
+  } finally {
+    recalculer.cours = false;
+  }
 }
 const fiche = (table, id) => vue(table).find((x) => String(x.id) === String(id));
 const enAttente = () => FILE.length + ENVOYES.reduce((n, e) => n + e.ops.length, 0);
 
 async function enregistrer(table, op, id, donnees, avant) {
+  if (id != null && DATA?.moteur) id = versTmp(table, id);   // fiche créée ici : le PC la connaît par son identifiant provisoire
   const o = { op, table, id: id ?? "tmp-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), donnees: donnees || {} };
   if (avant) o.avant = avant;
   FILE.push(o);
   sauver();
   rendre();
+  recalculer();
   await envoyer();
   return o.id;
 }
@@ -90,10 +144,26 @@ async function synchroniser(manuel) {
   try {
     await envoyer();
     const txt = await DRIVE.lire("donnees.json");
-    if (txt) { DATA = JSON.parse(txt); stock.set(PFX + "donnees", DATA); }
-    const genere = DATA?.genere ? new Date(DATA.genere).getTime() : 0;
+    const neuf = txt ? JSON.parse(txt) : null;
+    // base du PC pour le moteur : seulement celle qui va avec donnees.json (même empreinte)
+    // (lue pendant que le PC la réécrivait : on garde l'ancien état, la prochaine synchro reprendra)
+    let baseOk = !neuf?.base_sha || !Moteur.disponible();
+    if (!baseOk && neuf.base_sha === await Moteur.dateBase(PFX)) {
+      baseOk = true;
+      if (Moteur.etat !== "pret") await Moteur.charger(PFX);
+    } else if (!baseOk) {
+      const octets = await DRIVE.lireOctets("base.db");
+      if (octets && hex(await crypto.subtle.digest("SHA-256", octets)) === neuf.base_sha) {
+        baseOk = true;
+        await Moteur.charger(PFX, octets, neuf.base_sha);   // si le moteur échoue, la page garde l'instantané du PC
+      }
+    }
+    if (neuf && baseOk) { SNAP = neuf; stock.set(PFX + "donnees", SNAP); }
+    const genere = baseOk && SNAP?.genere ? new Date(SNAP.genere).getTime() : 0;   // base pas à jour : on garde tout
     const restants = new Set((await DRIVE.lister("envois")).map((f) => f.nom));
+    const avant = enCours().length;
     ENVOYES = ENVOYES.filter((e) => restants.has(e.nom) || genere <= e.temps);
+    if (!DATA?.moteur || enCours().length !== avant || DATA.base_sha !== SNAP?.base_sha) { DATA = SNAP; CALC_N = 0; }
     const boite = new Set((await DRIVE.lister("À déposer")).map((f) => f.nom));
     DEPOTS.forEach((d) => { if (d.etat === "attente" && !boite.has(d.nom)) d.etat = "range"; });
     EN_LIGNE = true;
@@ -105,6 +175,7 @@ async function synchroniser(manuel) {
   } finally {
     SYNCHRO_EN_COURS = false;
     rendre();
+    recalculer();
   }
 }
 
@@ -156,7 +227,7 @@ function haut(titre, sous = "", droite = "", retour = "") {
 function etatSynchro() {
   if (DEMO) return `<span class="puce ne">Démo</span>`;
   if (!EN_LIGNE) return `<span class="puce al">Hors ligne</span>`;
-  if (enAttente()) return `<span class="puce al">En attente du PC</span>`;
+  if (enAttente()) return `<span class="puce ${DATA?.moteur ? "ne" : "al"}">${DATA?.moteur ? "Calculé ici" : "En attente du PC"}</span>`;
   return `<span class="puce ok">À jour</span>`;
 }
 
@@ -176,6 +247,7 @@ function rendre() {
 }
 
 function lier() {
+  $$("[data-pct]").forEach((i) => (i.style.width = Math.max(0, Math.min(100, Number(i.dataset.pct) || 0)) + "%"));
   $$("[data-photo]").forEach((b) => (b.onclick = () => $("#in-photo").click()));
   $$("[data-fichier]").forEach((b) => (b.onclick = () => $("#in-fichier").click()));
   $$("[data-synchro]").forEach((b) => (b.onclick = () => synchroniser(true)));
@@ -197,8 +269,9 @@ function accueilConnexion() {
   haut("", "");
   $("#haut").innerHTML = "";
   const pret = DRIVE.pret();
-  $("#ecran").innerHTML = `<div class="bienvenue"><img src="icone-180.png" alt=""><h1 style="margin:0">Régie</h1>
+  $("#ecran").innerHTML = `<div class="bienvenue"><img src="icone-180.png" alt=""><h1 class="sans-marge">Régie</h1>
     ${pret ? `<p class="doux">Connecte ton compte Microsoft. Régie n'aura accès qu'à un seul dossier de ton OneDrive : Applications / Régie.</p>
+      <p class="doux">Microsoft doit te demander seulement « accès aux fichiers de l'application ». S'il demande plus (tous tes fichiers, tes mails…), refuse : ce n'est pas Régie.</p>
       <button class="btn" id="btn-connexion">Se connecter avec Microsoft</button>`
       : `<p class="doux">Page pas encore reliée à Microsoft (identifiant manquant dans config.js).</p>`}
     <a class="lien" href="?demo">Essayer avec des données inventées</a></div>`;
@@ -219,15 +292,15 @@ function accueil() {
   const ceMois = vue("contrats").filter((c) => (c.date_debut || "").slice(0, 7) === mm);
   const rappels = DATA.rappels || [];
   $("#ecran").innerHTML = `
-    ${DATA._vide ? `<div class="carte"><h3>En attente du PC</h3><div class="doux">Les chiffres arrivent quand la nouvelle version de Régie tourne sur le PC. Tu peux déjà envoyer des photos et saisir des contrats.</div>
-      <button class="btn" data-photo style="margin-top:10px">Prendre une photo</button></div>` : ""}
+    ${DATA._vide ? `<div class="carte"><h3>En attente du PC</h3><div class="doux">Ouvre une fois la nouvelle version de Régie sur le PC. Ensuite tout marche ici, même PC éteint. Tu peux déjà envoyer des photos et saisir des contrats.</div>
+      <button class="btn espace-haut" data-photo>Prendre une photo</button></div>` : ""}
     ${s ? `<div class="carte" data-aller="impots"><h3>Impôts ${DATA.annee}</h3><div class="gros">${eur0(d.case_1AK)}</div><div class="doux">Frais réels, case 1AK</div>
-      <div style="margin-top:6px"><span class="puce ${reels ? "ok" : "ne"}">${reels ? "Frais réels conseillés" : "Abattement 10 % conseillé"}</span>
+      <div class="espace-haut-p"><span class="puce ${reels ? "ok" : "ne"}">${reels ? "Frais réels conseillés" : "Abattement 10 % conseillé"}</span>
       <span class="doux">${reels ? "+" + eur0(Math.max(0, d.case_1AK - d.abattement_10)) + " contre 10 %" : "10 % : " + eur0(d.abattement_10)}</span></div></div>` : ""}
     ${DATA._vide ? "" : `<div class="carte" data-aller="ft"><h3>France Travail · 507 h</h3>
-      <div style="display:flex;justify-content:space-between;align-items:baseline"><span class="gros">${nb(ft.heures)} h</span>
+      <div class="entre"><span class="gros">${nb(ft.heures)} h</span>
       <span class="puce ${ft.heures >= ft.objectif ? "ok" : "al"}">${ft.heures >= ft.objectif ? "Seuil atteint" : `Il manque ${nb(ft.manque)} h`}</span></div>
-      <div class="jauge"><i style="width:${pct}%"></i></div>
+      <div class="jauge"><i data-pct="${Math.round(pct)}"></i></div>
       <div class="doux">${ft.anniversaire ? `Date anniversaire dans ${ft.jours_avant} jours` : `Du ${dfr(ft.debut)} au ${dfr(ft.fin)}`}</div></div>`}
     <div class="carte"><h3>À faire</h3>${rappels.length ? rappels.map((r) => `<button class="ligne" data-aller="${esc(r.aller)}"><span class="g">${esc(r.texte)}</span><span class="fl">›</span></button>`).join("")
       : `<div class="doux">Rien à faire, tout est à jour.</div>`}</div>
@@ -284,7 +357,7 @@ function calendrier() {
     ${sel ? `<div class="carte"><h3>${majuscule(JOURS[dj.getDay()])} ${dj.getDate()} ${MOIS[dj.getMonth()]}</h3>
       ${jour ? jour.contrats.map((c) => ligneContrat(c, sel)).join("") : `<div class="doux">Rien ce jour-là.</div>`}</div>
       <button class="btn" data-nouveau="contrats" data-jour="${sel}">+ Nouveau contrat ce jour</button>`
-      : `<div class="doux" style="text-align:center">Touche un jour pour voir ou ajouter un contrat.</div>`}
+      : `<div class="doux centre">Touche un jour pour voir ou ajouter un contrat.</div>`}
     <div class="sync">${pied()}</div>`;
   $("#m-prec").onclick = () => { UI.cal = m ? { a, m: m - 1 } : { a: a - 1, m: 11 }; rendre(); };
   $("#m-suiv").onclick = () => { UI.cal = m < 11 ? { a, m: m + 1 } : { a: a + 1, m: 0 }; rendre(); };
@@ -373,7 +446,7 @@ function plus() {
   $("#ecran").innerHTML = `
     <div class="carte"><h3>Revenus</h3>${l("contrats")}${l("employeurs")}${l("ft")}</div>
     <div class="carte"><h3>Impôts</h3>${l("impots")}${l("documents")}</div>
-    <div class="carte"><h3>Sur le PC seulement</h3><div class="doux">Calcul des km, lecture des PDF, dossier Récap, sauvegardes, réglages.</div></div>
+    <div class="carte"><h3>Sur le PC seulement</h3><div class="doux">Calcul des km, lecture des PDF et des photos, dossier Récap, sauvegardes, réglages.</div></div>
     <div class="carte"><h3>Compte</h3>${l("compte", DEMO ? "Démo" : DRIVE.nom)}</div>
     <div class="sync">${pied()}</div>`;
   $$("[data-page]").forEach((b) => (b.onclick = () => { UI.page = b.dataset.page; rendre(); }));
@@ -387,7 +460,7 @@ const PAGE = {
     l.forEach((c) => (parMois[(c.date_debut || "").slice(0, 7)] = [...(parMois[(c.date_debut || "").slice(0, 7)] || []), c]));
     $("#ecran").innerHTML = (l.length ? Object.entries(parMois).map(([m, cs]) => `<div class="carte"><h3>${m ? majuscule(MOIS[Number(m.slice(5, 7)) - 1]) : "Sans date"} · ${eur0(cs.reduce((t, c) => t + Number(c.brut || 0), 0))}</h3>
       ${cs.map((c) => ligneContrat(c)).join("")}</div>`).join("") : `<div class="vide">Aucun contrat en ${UI.annee}.</div>`)
-      + `<div class="nav-mois" style="justify-content:center"><button id="a-prec">‹</button><button id="a-suiv">›</button></div>`;
+      + `<div class="nav-mois centre-f"><button id="a-prec">‹</button><button id="a-suiv">›</button></div>`;
     $("#a-prec").onclick = () => { UI.annee--; rendre(); };
     $("#a-suiv").onclick = () => { UI.annee++; rendre(); };
   },
@@ -403,7 +476,7 @@ const PAGE = {
     const droits = (DATA.droits_ft || []).slice().sort((x, y) => (y.date_debut || "").localeCompare(x.date_debut || ""));
     const mois = (DATA.estimation_ft?.mois || []).filter((m) => m.jours_payes || m.net);
     $("#ecran").innerHTML = `<div class="carte"><h3>507 h</h3><div class="gros">${nb(ft.heures)} h <span class="doux">sur ${ft.objectif || 507} h</span></div>
-      <div class="jauge"><i style="width:${pct}%"></i></div><div class="doux">Période du ${dfr(ft.debut)} au ${dfr(ft.fin)}${ft.anniversaire ? `. Date anniversaire dans ${ft.jours_avant} jours` : ""}.</div></div>
+      <div class="jauge"><i data-pct="${Math.round(pct)}"></i></div><div class="doux">Période du ${dfr(ft.debut)} au ${dfr(ft.fin)}${ft.anniversaire ? `. Date anniversaire dans ${ft.jours_avant} jours` : ""}.</div></div>
       ${droits.length ? `<div class="carte"><h3>Mes droits</h3>${droits.map((d) => `<div class="ligne"><span class="g"><b>Depuis le ${dfr(d.date_debut)}</b>
         <span class="doux">Annexe ${esc(d.annexe)}${d.fin || d.date_fin ? " · fin " + dfr(d.fin || d.date_fin) : ""}</span></span><span class="d"><b>${eur(d.aj_nette)}</b><br><span class="doux">net / jour</span></span></div>`).join("")}</div>` : ""}
       ${mois.length ? `<div class="carte"><h3>Estimation ${DATA.annee}</h3>${mois.map((m) => `<div class="ligne"><span class="g">${majuscule(MOIS[Number(m.mois.slice(5, 7)) - 1])}
@@ -447,12 +520,86 @@ const PAGE = {
       <div class="carte"><h3>Affichage</h3><div class="seg"><button data-theme="sombre" class="${theme === "sombre" ? "on" : ""}">Sombre</button><button data-theme="clair" class="${theme === "clair" ? "on" : ""}">Clair</button></div></div>
       <button class="btn2" data-synchro><span>Actualiser maintenant</span></button>
       ${enAttente() ? `<div class="carte"><div class="doux">${enAttente()} modification(s) attendent que Régie tourne sur le PC.</div></div>` : ""}
-      ${DEMO ? `<a class="btn2" href="./"><span>Quitter la démo</span></a>` : `<button class="danger" id="btn-deco">Se déconnecter</button>`}`;
+      ${DEMO ? "" : `<button class="btn2" id="btn-verrou"><span>Verrouiller maintenant</span></button>`}
+      ${DEMO ? `<a class="btn2" href="./"><span>Quitter la démo</span></a>` : `<button class="danger" id="btn-deco">Se déconnecter et tout effacer du téléphone</button>`}`;
+    const v = $("#btn-verrou");
+    if (v) v.onclick = verrouiller;
     $$("[data-theme]").forEach((b) => (b.onclick = () => { stock.set(PFX + "theme", b.dataset.theme); rendre(); }));
     const d = $("#btn-deco");
-    if (d) d.onclick = () => { DRIVE.deconnecter(); stock.del(PFX + "donnees"); DATA = null; rendre(); };
+    if (d) d.onclick = async () => {
+      if (enAttente() && !d.dataset.sur) {
+        d.dataset.sur = "1"; d.textContent = `${enAttente()} modification(s) pas encore reçues par le PC : toucher encore pour tout effacer`;
+        return;
+      }
+      await toutEffacer();
+    };
   },
 };
+
+// Déconnexion : le compte, les données, la base et les modifications en attente sont effacés du téléphone
+async function toutEffacer() {
+  DRIVE.deconnecter();
+  await Moteur.effacer();
+  for (const k of ["donnees", "file", "envoyes", "depots"]) stock.del(PFX + k);
+  SNAP = DATA = null; FILE = []; ENVOYES = []; DEPOTS = []; CALC_N = 0;
+  if (!DEMO) { await Coffre.toutEffacer(); location.replace(location.pathname); return; }
+  rendre();
+}
+
+// ------------------------------------------------------------------ code de verrouillage
+function verrouiller() { Coffre.fermer(); location.replace(location.pathname + location.search); }
+
+const CODE_SIMPLE = (c) => /^(\d)\1{5}$/.test(c) || "01234567890".includes(c) || "09876543210".includes(c);
+
+// mode : "ouvrir" (code déjà choisi) ou "creer" (première connexion)
+function ecranCode(mode) {
+  return new Promise((fini) => {
+    $("#tabs").hidden = true;
+    $("#haut").innerHTML = "";
+    let premier = null;
+    const dessiner = (msg = "") => {
+      const titre = mode === "ouvrir" ? "Code de Régie" : premier ? "Retape le code" : "Choisis un code à 6 chiffres";
+      $("#ecran").innerHTML = `<div class="bienvenue"><img src="icone-180.png" alt=""><h1 class="sans-marge">${titre}</h1>
+        ${mode === "creer" && !premier ? `<p class="doux">Il protège tout ce que Régie garde sur ce téléphone. Après 5 erreurs, tout est effacé du téléphone (rien n'est perdu sur le drive).</p>` : ""}
+        <form id="f-code" autocomplete="off"><input id="in-code" class="code" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required></form>
+        <p class="doux" id="msg-code">${esc(msg)}</p>
+        <button class="btn" id="btn-code">${mode === "ouvrir" ? "Déverrouiller" : "Valider"}</button>
+        ${mode === "ouvrir" ? `<button class="lien" id="btn-oubli">Code oublié : tout effacer du téléphone</button>` : ""}</div>`;
+      const champ = $("#in-code");
+      champ.focus();
+      const valider = async () => {
+        const c = champ.value;
+        if (!/^\d{6}$/.test(c)) return dessiner("Il faut 6 chiffres.");
+        if (mode === "creer") {
+          if (!premier) {
+            if (CODE_SIMPLE(c)) return dessiner("Trop simple, choisis-en un autre.");
+            premier = c;
+            return dessiner();
+          }
+          if (c !== premier) { premier = null; return dessiner("Les deux codes sont différents, recommence."); }
+          $("#btn-code").disabled = true;
+          await Coffre.creer(c);
+          return fini();
+        }
+        $("#btn-code").disabled = true;
+        $("#msg-code").textContent = "Vérification…";
+        const r = await Coffre.ouvrir(c);
+        if (r === true) return fini();
+        if (r === "efface") { location.replace(location.pathname); return; }
+        dessiner(`Code faux. Encore ${Coffre.essaisRestants()} essai(s) avant effacement.`);
+      };
+      $("#btn-code").onclick = valider;
+      $("#f-code").onsubmit = (e) => { e.preventDefault(); valider(); };
+      const o = $("#btn-oubli");
+      if (o) o.onclick = async () => {
+        if (!o.dataset.sur) { o.dataset.sur = "1"; o.textContent = "Toucher encore pour tout effacer (il faudra se reconnecter)"; return; }
+        await Coffre.toutEffacer();
+        location.replace(location.pathname);
+      };
+    };
+    dessiner();
+  });
+}
 
 // ------------------------------------------------------------------ formulaires
 function champ(nom, lib, val, type = "text", extra = "") {
@@ -471,7 +618,7 @@ function ouvrirFeuille(titre, html, { surEnregistrer, surSupprimer, apres } = {}
   f.hidden = false;
   const fermer = () => { f.hidden = true; f.innerHTML = ""; };
   $("#f-annuler").onclick = fermer;
-  const ok = async () => { const form = $("form", f); if (!form.reportValidity()) return; if ((await surEnregistrer(form)) !== false) { fermer(); toast(DEMO ? "Enregistré (démo)" : "Enregistré, envoyé au PC"); } };
+  const ok = async () => { const form = $("form", f); if (!form.reportValidity()) return; if ((await surEnregistrer(form)) !== false) { fermer(); toast(DEMO ? "Enregistré (démo)" : "Enregistré"); } };
   $("#f-ok").onclick = ok;
   $("form", f).onsubmit = (e) => { e.preventDefault(); ok(); };
   if (surSupprimer) $("#f-suppr").onclick = async () => { if (confirm("Supprimer ?")) { await surSupprimer(); fermer(); toast("Supprimé"); } };
@@ -519,7 +666,7 @@ function formContrat(c, jourDefaut) {
     ${champ("lieu", "Lieu de la presta", c?.lieu)}
     ${champ("nb_allers_retours", "Allers-retours (vide : un par jour)", c?.nb_allers_retours ?? "", "number")}
     <div id="bloc-prepa">${champ("adresse_prepa", "Adresse de la prépa", c?.adresse_prepa)}</div>
-    <div class="doux">Les km sont calculés par Régie sur le PC.</div>
+    <div class="doux">Les km sont calculés par Régie sur le PC (aucune adresse ne part du téléphone).</div>
     <div class="titre-bloc">Suivi</div>
     ${caseC("bulletin_ok", "Bulletin reçu" + (s.bulletin?.auto ? " (document rattaché)" : ""), c?.bulletin_ok || (s.bulletin?.auto ? 1 : 0))}
     ${caseC("aem_ok", "AEM reçue" + (s.aem?.auto ? " (document rattachée)" : ""), c?.aem_ok || (s.aem?.auto ? 1 : 0))}
@@ -644,10 +791,21 @@ const FORMS = { contrats: formContrat, frais: formFacture, trajets: formTrajet, 
 $$("#tabs button").forEach((b) => (b.onclick = () => { UI.tab = b.dataset.tab; UI.page = null; rendre(); }));
 
 async function demarrer() {
+  if (Coffre.actif && Coffre.existe()) await ecranCode("ouvrir");   // le code d'abord, avant de lire quoi que ce soit
   try {
     if (await DRIVE.retourConnexion()) toast("Compte connecté");
   } catch (e) { toast(e.message); }
+  if (Coffre.actif && !Coffre.existe() && DRIVE.connecte()) await ecranCode("creer");   // première connexion
+  chargerEtat();
+  // verrouillage automatique : page cachée plus de 5 minutes
+  let cachee = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") cachee = Date.now();
+    else if (Coffre.actif && Coffre.existe() && cachee && Date.now() - cachee > 5 * 60000) verrouiller();
+  });
   rendre();
+  // moteur : repart de la base gardée sur le téléphone (marche sans réseau), puis la synchro apporte la plus récente
+  if (DRIVE.connecte()) Moteur.charger(PFX).then((ok) => ok && recalculer());
   if (DRIVE.connecte()) await synchroniser();
   setInterval(() => document.visibilityState === "visible" && synchroniser(), 60000);
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && synchroniser());

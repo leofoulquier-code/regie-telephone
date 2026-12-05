@@ -138,6 +138,56 @@ const OneDrive = {
   },
 };
 
+// Serveur : la page est servie par Régie elle-même (mode serveur, ouvert par Tailscale). Pas de compte Microsoft :
+// c'est Tailscale qui dit qui se connecte. Les fichiers sont lus et écrits directement chez Régie (même adresse).
+const Serveur = {
+  nom: "Serveur Régie",
+  dossier: "Serveur (Tailscale)",
+  pret() { return true; },
+  connecte() { return true; },
+  async connecter() { location.reload(); },
+  enRetour() { return false; },
+  async retourConnexion() { return false; },
+  deconnecter() {},
+  async _req(url, opts = {}) {
+    let r;
+    try { r = await fetch(url, { credentials: "same-origin", cache: "no-store", ...opts }); }
+    catch (e) { throw new ErreurDrive("Serveur injoignable : Tailscale est-il allumé ?", 0); }
+    if (r.status === 403) throw new ErreurDrive("Accès refusé par le serveur.", 403);
+    return r;
+  },
+  _q(chemin) { return "?chemin=" + encodeURIComponent(chemin); },
+  async lire(chemin) {
+    const r = await this._req("../api/tel/fichier" + this._q(chemin));
+    if (r.status === 404) return null;
+    if (!r.ok) throw new ErreurDrive("Lecture impossible (" + r.status + ")", r.status);
+    return r.text();
+  },
+  async lireOctets(chemin) {
+    const r = await this._req("../api/tel/fichier" + this._q(chemin));
+    if (r.status === 404) return null;
+    if (!r.ok) throw new ErreurDrive("Lecture impossible (" + r.status + ")", r.status);
+    return r.arrayBuffer();
+  },
+  async info(chemin) {
+    const r = await this._req("../api/tel/info" + this._q(chemin));
+    if (!r.ok) throw new ErreurDrive("Lecture impossible (" + r.status + ")", r.status);
+    return r.json();
+  },
+  async lister(dossier) {
+    const r = await this._req("../api/tel/liste?dossier=" + encodeURIComponent(dossier));
+    if (!r.ok) throw new ErreurDrive("Lecture du dossier impossible (" + r.status + ")", r.status);
+    return r.json();
+  },
+  async ecrire(chemin, blob, progres) {
+    const r = await this._req("../api/tel/fichier" + this._q(chemin), {
+      method: "PUT", body: blob, headers: { "Content-Type": blob.type || "application/octet-stream" },
+    });
+    if (!r.ok) throw new ErreurDrive("Envoi impossible (" + r.status + ")", r.status);
+    progres?.(1);
+  },
+};
+
 // Démo : données inventées (demo.json), rien ne part nulle part. Pour essayer la page sans compte.
 const Demo = {
   nom: "Démo",
@@ -170,5 +220,5 @@ const Demo = {
   async ecrire(chemin, blob, progres) { this.fichiers[chemin] = blob; progres?.(1); },
 };
 
-window.Drives = { OneDrive, Demo, stock, ErreurDrive };
+window.Drives = { OneDrive, Serveur, Demo, stock, ErreurDrive };
 })();

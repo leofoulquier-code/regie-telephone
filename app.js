@@ -3,11 +3,11 @@
 // Quand le PC tourne, il applique les modifications (mêmes règles) puis réécrit les données.
 "use strict";
 
-const { OneDrive, Demo, stock, ErreurDrive } = window.Drives;
+const { OneDrive, Serveur, Demo, stock, ErreurDrive } = window.Drives;
 const Moteur = window.Moteur;
 const Coffre = window.Coffre;
 const DEMO = new URLSearchParams(location.search).has("demo");
-const DRIVE = DEMO ? Demo : OneDrive;
+const DRIVE = DEMO ? Demo : (window.REGIE_CONFIG || {}).serveur ? Serveur : OneDrive;
 const PFX = DEMO ? "regie-demo-" : "regie-";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -542,7 +542,7 @@ const PAGE = {
     const theme = stock.get(PFX + "theme") || "sombre";
     $("#ecran").innerHTML = `<div class="carte"><h3>Drive</h3>
       <div class="ligne"><span class="g">${DEMO ? "Démo, données inventées" : DRIVE.nom}</span><span class="puce ${DEMO ? "ne" : "ok"}">${DEMO ? "Démo" : "Connecté"}</span></div>
-      <div class="ligne"><span class="g">Dossier</span><span class="doux">Applications / Régie</span></div></div>
+      <div class="ligne"><span class="g">Dossier</span><span class="doux">${esc(DRIVE.dossier || "Applications / Régie")}</span></div></div>
       <div class="carte"><h3>Affichage</h3><div class="seg"><button data-theme="sombre" class="${theme === "sombre" ? "on" : ""}">Sombre</button><button data-theme="clair" class="${theme === "clair" ? "on" : ""}">Clair</button></div></div>
       <button class="btn2" data-synchro><span>Actualiser maintenant</span></button>
       ${enAttente() ? `<div class="carte"><div class="doux">${enAttente()} modification(s) attendent que Régie tourne sur le PC.</div></div>` : ""}

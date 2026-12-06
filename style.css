@@ -37,6 +37,29 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 #tabs .plus i::before, #tabs .plus i::after { content: ""; position: absolute; left: 50%; top: 50%; background: #fff; transform: translate(-50%, -50%); }
 #tabs .plus i::before { width: 18px; height: 3px; } #tabs .plus i::after { width: 3px; height: 18px; }
 #tabs .plus.actif { color: var(--accent); }
+/* À rattacher (onglet de la barre du bas) */
+#tabs button { position: relative; }
+#tabs .badge { position: absolute; top: -2px; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 5px; border-radius: 99px;
+  background: var(--accent); color: #fff; font-size: .62rem; font-weight: 700; line-height: 17px; text-align: center; }
+#tabs .ic-ratt { border-radius: 6px; }
+#tabs .ic-ratt::before { content: ""; position: absolute; left: 4px; right: 4px; top: 7px; height: 4px; border-top: 2px solid currentColor; border-bottom: 2px solid currentColor; }
+.ar-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.ar-tabs button { flex: none; padding: 6px 12px; border-radius: 99px; border: 1px solid var(--ligne); font-size: .78rem; color: var(--encre); white-space: nowrap; }
+.ar-tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+.ar-c { display: flex; flex-direction: column; gap: 8px; }
+.ar-c.ar-ok { border-left: 4px solid var(--ok); }
+.ar-c.ar-av { border-left: 4px solid var(--alerte); }
+.ar-c > .puce { align-self: flex-start; }
+.ar-c b { font-size: 1rem; }
+.ar-etat { font-weight: 700; font-size: .85rem; }
+.ar-etat.ar-ok { color: var(--ok); } .ar-etat.ar-av { color: var(--alerte); }
+.ar-o { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--ligne); border-radius: 9px; background: var(--s2); font-size: .85rem; }
+.ar-o.on { border-color: var(--accent); }
+.ar-o input { accent-color: var(--accent); }
+.ar-bt { display: flex; gap: 8px; }
+.ar-bt > * { flex: 1; }
+.ar-ec .on { border-color: var(--accent); color: var(--accent); }
+.ar-c label.doux { display: flex; flex-direction: column; gap: 4px; }
 
 .carte { background: var(--surface); border: 1px solid var(--ligne); border-radius: 12px; padding: 12px 14px; }
 .carte h3 { margin: 0 0 6px; font-size: .75rem; color: var(--doux); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }

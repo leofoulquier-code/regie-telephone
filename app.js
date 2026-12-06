@@ -256,7 +256,8 @@ function rendre() {
   $("#tabs").hidden = false;
   if (!DATA) DATA = { _vide: true, annee: new Date().getFullYear(), params: {}, rappels: [], france_travail: { heures: 0, objectif: 507, manque: 507 } };
   UI.annee = UI.annee || DATA.annee || new Date().getFullYear();
-  ({ accueil, calendrier, ajouter, frais, plus })[UI.tab]();
+  ({ accueil, calendrier, ajouter, rattacher, frais, plus })[UI.tab]();
+  majBadgeRattacher();
   if (meme) ecran.scrollTop = garde; else ecran.scrollTop = 0;
   lier();
 }
@@ -274,7 +275,7 @@ function lier() {
 
 // Liens de la liste « À faire » du PC vers les écrans du téléphone
 function aller(cible) {
-  const vers = { "a-completer": ["plus", "documents"], contrats: ["plus", "contrats"], mois: ["plus", "contrats"], factures: ["frais", null, "factures"],
+  const vers = { "a-completer": ["rattacher", null], contrats: ["plus", "contrats"], mois: ["plus", "contrats"], factures: ["frais", null, "factures"],
     chomage: ["plus", "ft"], ft: ["plus", "ft"], parametres: ["plus", "compte"], impots: ["plus", "impots"], trajets: ["frais", null, "km"], repas: ["frais", null, "repas"] }[cible] || [cible, null];
   UI.tab = vers[0]; UI.page = vers[1]; if (vers[2]) UI.seg = vers[2];
   rendre();
@@ -1164,3 +1165,116 @@ async function demarrer() {
   if ("serviceWorker" in navigator && !DEMO && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 demarrer();
+
+// ------------------------------------------------------------------ À rattacher
+// Mêmes propositions que sur le PC : rien n'est rattaché sans validation. Le choix part au PC comme une modification.
+const TYPES_DOC = { contrat: "Contrat", aem: "AEM", fiche_paie: "Bulletin", conges: "Congés", facture: "Note de frais", indemnite: "France Travail", impots: "Impôts", autre: "À trier" };
+const AR_T = { onglet: null, caches: new Set() };
+const traitesIci = () => new Set(enCours().filter((o) => o.table === "documents" || (o.table === "contrats" && o.op === "revu")).map((o) => `${o.table}:${o.id}`));
+function arDonnees() {
+  const r = DATA.a_rattacher || { onglets: [], documents: [], revoir: [] };
+  const faits = traitesIci();
+  const docs = (r.documents || []).filter((d) => !faits.has(`documents:${d.id}`));
+  const revoir = (r.revoir || []).filter((c) => !faits.has(`contrats:${c.id}`));
+  const onglets = (r.onglets || []).map((o) => ({ ...o, nb: o.cle === "revoir" ? revoir.length : docs.filter((d) => d.onglet === o.cle).length }));
+  return { ...r, docs, revoir, onglets, total: docs.length + revoir.length };
+}
+function majBadgeRattacher() {
+  const b = $('#tabs [data-tab="rattacher"] .badge');
+  if (!b || !DATA) return;
+  const n = DATA.a_rattacher ? arDonnees().total : 0;
+  b.textContent = n; b.hidden = !n;
+}
+const quandD = (x) => (x.jours?.length ? listeJours(x.jours) : x.date_debut ? (x.date_fin && x.date_fin !== x.date_debut ? `${dcourt(x.date_debut)} → ${dcourt(x.date_fin)}` : dfr(x.date_debut)) : x.date ? dfr(x.date) : "dates ?");
+const chiffresD = (x) => [x.nb_cachets && `${nb(x.nb_cachets)} cachet${x.nb_cachets > 1 ? "s" : ""}`, x.nb_heures && `${nb(x.nb_heures)} h`, x.brut && `${eur0(x.brut)} brut`, x.montant_ttc && eur(x.montant_ttc)].filter(Boolean).join(" · ");
+const valC = (k, v) => (k === "brut" ? eur0(v) : nb(v) + (k === "nb_heures" ? " h" : ""));
+function rattacher() {
+  const r = arDonnees();
+  haut("À rattacher", r.total ? `${r.total} à valider` : "Tout est rangé", etatSynchro());
+  if (!DATA.a_rattacher) { $("#ecran").innerHTML = `<div class="carte vide">Rien reçu du PC pour l'instant.</div>`; return; }
+  if (!AR_T.onglet || !r.onglets.some((o) => o.cle === AR_T.onglet && o.nb)) AR_T.onglet = (r.onglets.find((o) => o.nb) || r.onglets[0] || {}).cle;
+  const tabs = `<div class="ar-tabs">${r.onglets.filter((o) => o.nb || o.cle === AR_T.onglet).map((o) => `<button class="${o.cle === AR_T.onglet ? "on" : ""}" data-og="${o.cle}">${esc(o.libelle.replace("Congés Spectacles", "Congés"))} ${o.nb}</button>`).join("")}</div>`;
+  let corps;
+  if (!r.total) corps = `<div class="carte vide">Rien à rattacher.</div>`;
+  else if (AR_T.onglet === "revoir") corps = `<div class="doux">Créés par l'ancien dépôt. Vérifie-les une fois.</div>` + r.revoir.map((c) => `<div class="carte ar-c ar-ok"><span class="puce ne">Contrat</span>
+      <b>${esc(c.employeur || "?")}</b><div class="doux">${listeJours(c.jours || [])}${chiffresD(c) ? " · " + chiffresD(c) : ""}</div>
+      <div class="ar-bt"><button class="btn" data-revu="${c.id}">C'est bon</button><button class="btn2 centre" data-contrat="${c.id}">Modifier</button></div></div>`).join("");
+  else corps = r.docs.filter((d) => d.onglet === AR_T.onglet && !AR_T.caches.has(d.id)).map(carteTel).join("") || `<div class="carte vide">Rien ici.</div>`;
+  $("#ecran").innerHTML = tabs + corps;
+  $$("[data-og]").forEach((b) => (b.onclick = () => { AR_T.onglet = b.dataset.og; rendre(); }));
+  $$("[data-revu]").forEach((b) => (b.onclick = () => enregistrer("contrats", "revu", Number(b.dataset.revu), {}).then(() => toast("Contrat validé"))));
+  $$(".ar-c[data-doc]").forEach((el) => brancherTel(el, r.docs.find((d) => d.id == el.dataset.doc), r));
+}
+function carteTel(d) {
+  const x = d.extraction || {}, cs = d.candidats || [];
+  const ecart = d.statut === "sur" && (cs[0]?.ecarts || []).length;
+  const voir = DRIVE === Serveur ? `<a class="lien" href="../fichiers/${d.id}" target="_blank" rel="noopener">Voir</a>` : "";
+  const tete = `<div class="entre"><span class="puce ne">${TYPES_DOC[d.type] || "Document"}</span>${voir}</div>
+    <b>${esc(d.type === "facture" ? (x.employeur || "Note de frais") : (x.employeur || "Employeur ?"))}</b><div class="doux">${quandD(x)}${chiffresD(x) ? " · " + chiffresD(x) : ""}</div>`;
+  let h = "";
+  if (d.statut === "frais") {
+    const cats = DATA.a_rattacher.categories || [], ok = cs.filter((c) => c.score >= 3);
+    h = `<label class="doux">Catégorie<select data-cat><option value="">Choisir…</option>${cats.map((c) => `<option ${c === x.categorie ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+      <div class="deux"><label class="doux">Montant<input type="number" step="0.01" inputmode="decimal" data-montant value="${esc(x.montant_ttc || "")}"></label>
+      <label class="doux">Date<input type="date" data-date value="${esc(x.date || "")}"></label></div>
+      <div data-zone-c hidden>${ok.length ? ok.slice(0, 3).map((c, i) => `<label class="ar-o"><input type="radio" name="c${d.id}" value="${c.id}" ${i ? "" : "checked"}> ${esc(c.employeur)} · ${listeJours(c.jours || [])}</label>`).join("") + `<label class="ar-o"><input type="radio" name="c${d.id}" value=""> Aucun contrat</label>` : `<div class="doux">Pas de contrat ce jour-là.</div>`}</div>
+      <label class="case" data-amortir hidden><input type="checkbox"> Amortir sur 3 ans (plus de 500 € HT)</label>
+      <div class="ar-bt"><button class="btn" data-a="frais">Enregistrer</button><button class="btn2 centre" data-a="tard">Plus tard</button></div>`;
+  } else if (d.statut === "classer") {
+    h = `<div class="doux">${d.type === "impots" ? "Avis ou déclaration d'impôt." : d.type === "indemnite" ? "Document France Travail, rangé dans le mois." : "Type pas reconnu : à trier sur le PC."}</div>
+      <div class="ar-bt">${d.type === "autre" ? "" : `<button class="btn" data-a="classer">C'est bon</button>`}<button class="btn2 centre" data-a="tard">Plus tard</button></div>`;
+  } else {
+    const choisis = cs.filter((c) => c.score >= (d.statut === "sur" ? 3 : 2)), sel = choisis[0];
+    const archive = ["fiche_paie", "conges"].includes(d.type);
+    h = d.statut === "aucun" ? `<div class="ar-etat ar-av">Aucune date saisie</div><div class="doux">Saisis les dates sur le PC ou dans Contrats.</div>`
+      : `<div class="ar-etat ${ecart || d.statut !== "sur" ? "ar-av" : "ar-ok"}">${d.statut === "sur" ? (ecart ? "Tes dates collent, pas les chiffres" : "Tes dates collent") : choisis.length > 1 ? `${choisis.length} contrats possibles` : "Dates proches : c'est lui ?"}</div>
+        ${choisis.slice(0, 3).map((c) => `<label class="ar-o ${c === sel ? "on" : ""}"><input type="radio" name="c${d.id}" value="${c.id}" ${c === sel ? "checked" : ""}> ${esc(c.employeur)} · ${listeJours(c.jours || [])}${c.nb_heures ? " · " + nb(c.nb_heures) + " h" : ""}${c.nb_cachets ? " · " + nb(c.nb_cachets) + " c." : ""}${c.brut ? " · " + eur0(c.brut) : ""}</label>`).join("")}
+        ${archive ? `<div class="doux">Archivage : ton contrat ne change pas.</div>` : ""}<div data-ecarts>${ecartsTel(d, sel)}</div>`;
+    h += `<div class="ar-bt">${sel ? `<button class="btn" data-a="rattacher">Rattacher</button>` : ""}${archive ? `<button class="btn2 centre" data-a="classer">Ranger sans contrat</button>` : ""}<button class="btn2 centre" data-a="tard">Plus tard</button></div>`;
+  }
+  return `<div class="carte ar-c ${d.statut === "sur" && !ecart ? "ar-ok" : "ar-av"}" data-doc="${d.id}">${tete}${h}</div>`;
+}
+function ecartsTel(d, c) {
+  return (c?.ecarts || []).map((e) => `<div class="doux">${e.libelle} : ${valC(e.champ, e.contrat)} ou ${valC(e.champ, e.document)} ?</div>
+    <div class="deux ar-ec" data-champ="${e.champ}"><button type="button" class="btn2 centre on" data-v="contrat">${valC(e.champ, e.contrat)} (le mien)</button>
+    <button type="button" class="btn2 centre" data-v="document">${valC(e.champ, e.document)} (document)</button></div>`).join("");
+}
+function brancherTel(el, d, r) {
+  if (!d) return;
+  const envoyerDoc = (donnees, msg) => enregistrer("documents", "traiter", d.id, donnees).then(() => toast(msg));
+  const choixEcarts = () => $$("[data-ecarts]", el).forEach((z) => $$(".ar-ec button", z).forEach((b) => (b.onclick = () => {
+    $$("button", b.parentElement).forEach((x) => x.classList.toggle("on", x === b));
+  })));
+  choixEcarts();
+  $$(`input[name="c${d.id}"]`, el).forEach((i) => (i.onchange = () => {
+    $$(".ar-o", el).forEach((o) => o.classList.toggle("on", $("input", o).checked));
+    const z = $("[data-ecarts]", el);
+    if (z) { z.innerHTML = ecartsTel(d, (d.candidats || []).find((c) => String(c.id) === i.value)); choixEcarts(); }
+  }));
+  const cat = $("[data-cat]", el);
+  const majF = () => {
+    if (!cat) return;
+    $("[data-zone-c]", el).hidden = !(r.categories_avec_contrat || []).includes(cat.value);
+    const m = Number($("[data-montant]", el).value) || 0, am = $("[data-amortir]", el);
+    am.hidden = !(cat.value && m / 1.2 > 500 && !/vêtement|repas|formation|transport|hébergement|cotisation|agent|péage|documentation|téléphone/i.test(cat.value));
+    if (!am.hidden && !am.dataset.vu) { $("input", am).checked = true; am.dataset.vu = "1"; }
+  };
+  if (cat) { cat.onchange = majF; $("[data-montant]", el).oninput = majF; majF(); }
+  $$("[data-a]", el).forEach((b) => (b.onclick = () => {
+    const a = b.dataset.a, cid = $(`input[name="c${d.id}"]:checked`, el)?.value || "";
+    if (a === "tard") { AR_T.caches.add(d.id); rendre(); return; }
+    if (a === "classer") return envoyerDoc({ action: "classer" }, "Rangé");
+    if (a === "rattacher") {
+      const valeurs = {};
+      $$(".ar-ec", el).forEach((z) => (valeurs[z.dataset.champ] = $("button.on", z)?.dataset.v || "contrat"));
+      return envoyerDoc({ action: "rattacher", contrat_id: Number(cid), valeurs }, "Rattaché");
+    }
+    if (a === "frais") {
+      if (!cat.value) { toast("Choisis la catégorie"); return; }
+      const am = $("[data-amortir]", el);
+      return envoyerDoc({ action: "frais", categorie: cat.value, montant: Number($("[data-montant]", el).value) || 0, date: $("[data-date]", el).value || "",
+        contrat_id: (r.categories_avec_contrat || []).includes(cat.value) && cid ? Number(cid) : "", amorti_annees: !am.hidden && $("input", am).checked ? 3 : 0 },
+      cat.value === "Repas" ? "Repas enregistré" : "Ajouté aux frais");
+    }
+  }));
+}

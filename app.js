@@ -334,49 +334,246 @@ function pied() {
 }
 
 // ------------------------------------------------------------------ Calendrier
-function infoJours() {   // {date: {contrats:[], prepa:bool}}
+// Vues : mois (les mois défilent au doigt), 3 mois (plus petit), année. Toucher un jour ouvre sa fiche en bas.
+const VUES_CAL = { mois: "Mois", trois: "3 mois", annee: "Année" };
+const NOMS_DOC = { contrat: "Contrat", fiche_paie: "Bulletin", aem: "AEM", conges: "Congés", facture: "Facture", frais: "Frais", repas: "Repas", indemnite: "France Travail", impots: "Impôts", autre: "Autre" };
+const ONGLETS_DOC = [["contrat", "Contrat"], ["fiche_paie", "Bulletin"], ["aem", "AEM"], ["conges", "Congés"], ["frais", "Frais"]];
+const cleMois = (a, m) => `${a}-${String(m + 1).padStart(2, "0")}`;
+const posDans = (el) => el.getBoundingClientRect().top - $("#ecran").getBoundingClientRect().top + $("#ecran").scrollTop;
+const MOIS_C = ["Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."];
+const moisPlus = (a, m, n) => { const t = a * 12 + m + n; return { a: Math.floor(t / 12), m: ((t % 12) + 12) % 12 }; };
+
+function infoJours() {   // {date: {contrats:[], items:[{c, prepa}], prepa:bool, presta:bool, docs:n}}
   const res = {};
   for (const c of vue("contrats")) {
     const prepa = new Set(jsonListe(c.jours_prepa));
+    const nd = (c.docs || []).length;
     for (const j of joursDuContrat(c)) {
-      res[j] = res[j] || { contrats: [], prepa: false, presta: false };
+      res[j] = res[j] || { contrats: [], items: [], prepa: false, presta: false, docs: 0 };
       res[j].contrats.push(c);
+      res[j].items.push({ c, prepa: prepa.has(j) });
+      res[j].docs += nd;
       if (prepa.has(j)) res[j].prepa = true; else res[j].presta = true;
     }
   }
   return res;
 }
 
+function grilleMois(a, m, info, classe = "") {
+  const decal = (new Date(a, m, 1).getDay() + 6) % 7, nbj = new Date(a, m + 1, 0).getDate();
+  let cases = `<span class="j v"></span>`.repeat(decal), presta = 0, prepa = 0;
+  for (let j = 1; j <= nbj; j++) {
+    const k = `${cleMois(a, m)}-${String(j).padStart(2, "0")}`, x = info[k], we = (decal + j - 1) % 7 >= 5;
+    if (x) { if (x.presta) presta++; else prepa++; }
+    const barres = x ? x.items.slice(0, 3).map((it) => `<i class="${it.prepa ? "bp" : "bc"}"></i>`).join("") : "";
+    cases += `<button class="j ${x ? (x.presta ? "c" : "p") : ""} ${we ? "we" : ""} ${k === AUJ() ? "auj" : ""} ${k === UI.jour ? "sel" : ""}" data-jour="${k}">`
+      + `${x && x.items.length > 1 ? `<small class="x">x${x.items.length}</small>` : ""}${x && x.docs ? `<small class="pt"></small>` : ""}`
+      + `<span>${j}</span>${barres ? `<span class="barres">${barres}</span>` : ""}</button>`;
+  }
+  return `<section class="mois-cal ${classe}" data-mois="${cleMois(a, m)}"><div class="mois-t"><b>${majuscule(MOIS[m])} ${a}</b>`
+    + `<span class="doux">${[presta ? `${presta} j presta` : "", prepa ? `${prepa} j prépa` : ""].filter(Boolean).join(" · ")}</span></div><div class="grille cal">${cases}</div></section>`;
+}
+
+function blocAnnee(a, info) {
+  let h = "";
+  for (let m = 0; m < 12; m++) {
+    const decal = (new Date(a, m, 1).getDay() + 6) % 7, nbj = new Date(a, m + 1, 0).getDate();
+    let g = `<i class="v"></i>`.repeat(decal), n = 0;
+    for (let j = 1; j <= nbj; j++) {
+      const x = info[`${cleMois(a, m)}-${String(j).padStart(2, "0")}`];
+      if (x) n++;
+      g += `<i class="${x ? (x.presta ? "c" : "p") : ""}"></i>`;
+    }
+    const cur = cleMois(a, m) === AUJ().slice(0, 7);
+    h += `<button class="an-m ${cur ? "cur" : ""}" data-ouvrir="${cleMois(a, m)}"><span class="entre"><b>${MOIS_C[m]}</b><span class="doux">${n} j</span></span><span class="an-g">${g}</span></button>`;
+  }
+  const cs = vue("contrats").filter((c) => joursDuContrat(c).some((j) => j.startsWith(a + "-")));
+  let jp = 0, jr = 0;
+  Object.entries(info).forEach(([k, x]) => { if (k.startsWith(a + "-")) { if (x.presta) jp++; else jr++; } });
+  return `<section class="annee-cal" data-mois="${a}-01"><div class="mois-t"><b>${a}</b></div>
+    <div class="carte mini4"><div><b>${jp}</b><span class="doux">j presta</span></div><div><b>${jr}</b><span class="doux">j prépa</span></div>
+    <div><b>${cs.length}</b><span class="doux">contrats</span></div><div><b>${eur0(cs.reduce((t, c) => t + Number(c.brut || 0), 0))}</b><span class="doux">brut</span></div></div>
+    <div class="an-grille">${h}</div></section>`;
+}
+
 function calendrier() {
   const auj = new Date();
+  UI.vueCal = UI.vueCal || stock.get(PFX + "vue-cal") || "mois";
   UI.cal = UI.cal || { a: auj.getFullYear(), m: auj.getMonth() };
-  const { a, m } = UI.cal;
-  const info = infoJours();
-  const premier = new Date(a, m, 1), decal = (premier.getDay() + 6) % 7, nbj = new Date(a, m + 1, 0).getDate();
-  const cle = (j) => `${a}-${String(m + 1).padStart(2, "0")}-${String(j).padStart(2, "0")}`;
-  let travailles = 0, prepas = 0;
-  for (let j = 1; j <= nbj; j++) { const x = info[cle(j)]; if (x) { travailles++; if (x.prepa && !x.presta) prepas++; } }
-  haut(`${majuscule(MOIS[m])} ${a}`, `${travailles} jour${travailles > 1 ? "s" : ""} travaillé${travailles > 1 ? "s" : ""}${prepas ? ` · ${prepas} prépa` : ""}`,
-    `<div class="nav-mois"><button id="m-prec" aria-label="Mois précédent">‹</button><button id="m-suiv" aria-label="Mois suivant">›</button></div>`);
-  const sel = UI.jour && UI.jour.startsWith(cle(1).slice(0, 7)) ? UI.jour : null;
-  let cases = ["L", "M", "M", "J", "V", "S", "D"].map((x) => `<span class="e">${x}</span>`).join("");
-  for (let i = 0; i < decal; i++) cases += `<span class="j v"></span>`;
-  for (let j = 1; j <= nbj; j++) {
-    const k = cle(j), x = info[k];
-    cases += `<button class="j ${x ? (x.presta ? "c" : "p") : ""} ${k === AUJ() ? "auj" : ""} ${k === sel ? "sel" : ""}" data-jour="${k}">${j}</button>`;
+  const v = UI.vueCal, info = infoJours();
+  $("#haut").innerHTML = `<div class="haut-cal">
+    <div class="seg seg-cal">${Object.entries(VUES_CAL).map(([k, t]) => `<button data-vue="${k}" class="${k === v ? "on" : ""}">${t}</button>`).join("")}</div>
+    <div class="entre-c"><span><span class="puce ac">Presta</span> <span class="puce pr">Prépa</span></span><button class="puce-b" id="cal-auj">Aujourd'hui</button></div>
+    ${v === "annee" ? "" : `<div class="grille jours-sem">${["L", "M", "M", "J", "V", "S", "D"].map((x) => `<span class="e">${x}</span>`).join("")}</div>`}</div>`;
+  UI.calPlage = { de: -6, a: 6 };   // mois (ou années) autour de UI.cal
+  $("#ecran").innerHTML = `<div id="cal-liste" class="cal-liste ${v}">${blocsCal(UI.calPlage.de, UI.calPlage.a, info)}</div>${ficheJourHtml(info)}`;
+  $$("[data-vue]").forEach((b) => (b.onclick = () => { UI.vueCal = b.dataset.vue; stock.set(PFX + "vue-cal", UI.vueCal); UI.calAncre = null; rendre(); }));
+  $("#cal-auj").onclick = () => { UI.cal = { a: auj.getFullYear(), m: auj.getMonth() }; UI.calAncre = null; UI.jour = null; rendre(); };
+  lierCal(info);
+  queueMicrotask(() => placerCal());   // après rendre() (qui remet le défilement à zéro)
+}
+
+function blocsCal(de, a, info) {
+  let h = "";
+  for (let i = de; i <= a; i++) {
+    if (UI.vueCal === "annee") h += blocAnnee(UI.cal.a + i, info);
+    else { const x = moisPlus(UI.cal.a, UI.cal.m, i); h += grilleMois(x.a, x.m, info, UI.vueCal === "trois" ? "petit" : ""); }
   }
-  const jour = sel ? info[sel] : null;
-  const dj = sel ? new Date(sel + "T12:00") : null;
-  $("#ecran").innerHTML = `<div class="grille">${cases}</div>
-    <div class="doux"><span class="puce ac">Presta</span> <span class="puce pr">Prépa</span></div>
-    ${sel ? `<div class="carte"><h3>${majuscule(JOURS[dj.getDay()])} ${dj.getDate()} ${MOIS[dj.getMonth()]}</h3>
-      ${jour ? jour.contrats.map((c) => ligneContrat(c, sel)).join("") : `<div class="doux">Rien ce jour-là.</div>`}</div>
-      <button class="btn" data-nouveau="contrats" data-jour="${sel}">+ Nouveau contrat ce jour</button>`
-      : `<div class="doux centre">Touche un jour pour voir ou ajouter un contrat.</div>`}
-    <div class="sync">${pied()}</div>`;
-  $("#m-prec").onclick = () => { UI.cal = m ? { a, m: m - 1 } : { a: a - 1, m: 11 }; rendre(); };
-  $("#m-suiv").onclick = () => { UI.cal = m < 11 ? { a, m: m + 1 } : { a: a + 1, m: 0 }; rendre(); };
-  $$("[data-jour]", $("#ecran")).forEach((b) => b.tagName === "BUTTON" && b.classList.contains("j") && (b.onclick = () => { UI.jour = b.dataset.jour; rendre(); }));
+  return h;
+}
+
+// Remet le calendrier où il était (après une actualisation), sinon centre le mois choisi
+function placerCal() {
+  const ecran = $("#ecran"), liste = $("#cal-liste");
+  if (!liste) return;
+  const cible = UI.vueCal === "annee" ? `${UI.cal.a}-01` : cleMois(UI.cal.a, UI.cal.m);
+  const an = UI.calAncre && $(`[data-mois="${UI.calAncre.mois}"]`, liste);
+  if (an) ecran.scrollTop = posDans(an) - UI.calAncre.dy;
+  else {
+    const el = $(`[data-mois="${cible}"]`, liste);
+    if (el) ecran.scrollTop = posDans(el) - Math.max(8, (ecran.clientHeight - el.offsetHeight) / 2);
+  }
+  if (UI.jour) montrerJour(UI.jour);
+  noterAncre();
+}
+
+function noterAncre() {
+  const ecran = $("#ecran"), liste = $("#cal-liste");
+  if (!liste) return;
+  const milieu = ecran.scrollTop + ecran.clientHeight / 2;
+  const blocs = $$("[data-mois]", liste);
+  const b = blocs.find((x) => posDans(x) + x.offsetHeight > milieu) || blocs[blocs.length - 1];
+  if (b) UI.calAncre = { mois: b.dataset.mois, dy: posDans(b) - ecran.scrollTop };
+}
+
+function lierCal(info) {
+  const ecran = $("#ecran"), liste = $("#cal-liste");
+  const lierJours = (r) => {
+    $$("button.j[data-jour]", r).forEach((b) => (b.onclick = () => ouvrirJour(b.dataset.jour, info)));
+    $$("[data-ouvrir]", r).forEach((b) => (b.onclick = () => {
+      const [a, m] = b.dataset.ouvrir.split("-").map(Number);
+      UI.cal = { a, m: m - 1 }; UI.vueCal = "mois"; stock.set(PFX + "vue-cal", "mois"); UI.calAncre = null; rendre();
+    }));
+  };
+  lierJours(liste);
+  lierFiche();
+  // défilement sans fin : on ajoute des mois en haut ou en bas quand on s'en approche
+  ecran.onscroll = () => {
+    if (!$("#cal-liste")) { ecran.onscroll = null; return; }
+    const pas = UI.vueCal === "annee" ? 1 : 6;
+    if (ecran.scrollTop < 400) {
+      const avant = liste.scrollHeight, de = UI.calPlage.de;
+      UI.calPlage.de -= pas;
+      liste.insertAdjacentHTML("afterbegin", blocsCal(de - pas, de - 1, info));
+      lierJours(liste);
+      ecran.scrollTop += liste.scrollHeight - avant;
+    } else if (ecran.scrollTop + ecran.clientHeight > ecran.scrollHeight - 400) {
+      const a = UI.calPlage.a;
+      UI.calPlage.a += pas;
+      liste.insertAdjacentHTML("beforeend", blocsCal(a + 1, a + pas, info));
+      lierJours(liste);
+    }
+    noterAncre();
+  };
+}
+
+function ouvrirJour(k, info) {
+  if (UI.jour === k) return fermerJour();
+  UI.jour = k;
+  $$("#cal-liste .j.sel").forEach((x) => x.classList.remove("sel"));
+  $$(`#cal-liste .j[data-jour="${k}"]`).forEach((x) => x.classList.add("sel"));
+  const f = $("#fiche-jour");
+  f.outerHTML = ficheJourHtml(info);
+  lierFiche();
+  montrerJour(k);
+}
+
+function fermerJour() {
+  UI.jour = null;
+  $$("#cal-liste .j.sel").forEach((x) => x.classList.remove("sel"));
+  const f = $("#fiche-jour");
+  if (f) { f.hidden = true; f.innerHTML = ""; }
+  $("#cal-liste")?.classList.remove("avec-fiche");
+}
+
+// Place la fiche au-dessus de la barre du bas et fait remonter le jour choisi s'il est caché dessous
+function montrerJour(k) {
+  const f = $("#fiche-jour"), ecran = $("#ecran");
+  if (!f || f.hidden) return;
+  f.style.bottom = $("#tabs").offsetHeight + "px";
+  $("#cal-liste")?.classList.add("avec-fiche");
+  const c = $(`#cal-liste .j[data-jour="${k}"]`);
+  if (!c) return;
+  const haut = f.getBoundingClientRect().top, r = c.getBoundingClientRect(), e = ecran.getBoundingClientRect();
+  if (r.bottom > haut - 8) ecran.scrollTop += r.bottom - haut + 16;
+  else if (r.top < e.top + 8) ecran.scrollTop -= e.top - r.top + 16;
+}
+
+function docsDuJour(k, x) {
+  const noms = {};
+  (DATA.documents || []).forEach((d) => (noms[d.id] = d));
+  const res = [];
+  for (const c of x ? x.contrats : []) {
+    const qui = c.employeur || "Sans employeur";
+    const vus = new Set();
+    for (const d of c.docs || []) {
+      vus.add(d.type);
+      res.push({ type: d.type, titre: NOMS_DOC[d.type] || "Document", sous: qui, nom: noms[d.id]?.nom || "", etat: "ok" });
+    }
+    // documents attendus pas encore là (contrat terminé)
+    const s = c.suivi || {}, fini = (c.date_fin || c.date_debut || "") < AUJ();
+    if (fini) [["fiche_paie", "bulletin"], ["aem", "aem"]].forEach(([t, cle]) => {
+      if (!vus.has(t) && s[cle] && !s[cle].ok) res.push({ type: t, titre: NOMS_DOC[t], sous: qui, nom: "", etat: "manque" });
+    });
+  }
+  for (const [table, t] of [["frais", "frais"], ["repas", "frais"]]) {
+    vue(table).filter((f) => f.date === k).forEach((f) => res.push({
+      type: t, titre: table === "repas" ? "Repas" : (f.description || f.categorie || "Facture"),
+      sous: eur(table === "repas" ? f.montant_paye : f.montant), nom: f.document_id ? noms[f.document_id]?.nom || "" : "",
+      etat: f.document_id ? "ok" : "sans", edit: `${table}:${f.id}`,
+    }));
+  }
+  return res;
+}
+
+function ficheJourHtml(info) {
+  const k = UI.jour;
+  if (!k) return `<div id="fiche-jour" class="fiche-jour" hidden></div>`;
+  const x = info[k], dj = new Date(k + "T12:00");
+  const docs = docsDuJour(k, x);
+  UI.ongletDoc = UI.ongletDoc && docs.some((d) => d.type === UI.ongletDoc) ? UI.ongletDoc : "tous";
+  const onglets = [["tous", "Tous", docs.length], ...ONGLETS_DOC.map(([t, n]) => [t, n, docs.filter((d) => d.type === t).length]).filter((o) => o[2])];
+  const montres = UI.ongletDoc === "tous" ? docs : docs.filter((d) => d.type === UI.ongletDoc);
+  const ETAT = { ok: ["ok", "Rangé"], manque: ["al", "À déposer"], sans: ["ne", "Sans justificatif"] };
+  const n = x ? x.items.length : 0;
+  return `<div id="fiche-jour" class="fiche-jour"><button class="poignee" id="fiche-fermer" aria-label="Fermer"><i></i></button>
+    <div class="fj-corps">
+    <div class="entre-c"><div><h2>${majuscule(JOURS[dj.getDay()])} ${dj.getDate()} ${MOIS[dj.getMonth()]}</h2>
+      <div class="doux">${n ? `${n} contrat${n > 1 ? "s" : ""}` : "Rien ce jour-là"}</div></div>
+      <button class="btn-p" data-nouveau="contrats" data-jour="${k}">+ Ajouter</button></div>
+    ${x ? `<div class="carte">${x.contrats.map((c) => ligneContrat(c, k)).join("")}</div>` : ""}
+    ${docs.length ? `<div class="titre-bloc">Documents rattachés</div>
+      <div class="onglets">${onglets.map(([t, nom, nb]) => `<button data-onglet="${t}" class="${t === UI.ongletDoc ? "on" : ""}">${nom} ${nb}</button>`).join("")}</div>
+      <div class="carte">${montres.map((d) => `<${d.edit ? `button data-edit="${d.edit}"` : "div"} class="ligne"><span class="g"><b>${esc(d.titre)}</b>
+        <span class="doux">${esc(d.sous)}</span></span><span class="puce ${ETAT[d.etat][0]}">${ETAT[d.etat][1]}</span></${d.edit ? "button" : "div"}>`).join("")}</div>` : ""}
+    </div></div>`;
+}
+
+function lierFiche() {
+  const f = $("#fiche-jour");
+  if (!f || f.hidden) return;
+  $("#fiche-fermer").onclick = fermerJour;
+  $$("[data-onglet]", f).forEach((b) => (b.onclick = () => {
+    UI.ongletDoc = b.dataset.onglet;
+    f.outerHTML = ficheJourHtml(infoJours());
+    lierFiche(); montrerJour(UI.jour);
+  }));
+  // glisser la fiche vers le bas pour la fermer
+  const p = $("#fiche-fermer");
+  let y0 = null;
+  p.ontouchstart = (e) => { y0 = e.touches[0].clientY; };
+  p.ontouchend = (e) => { if (y0 !== null && e.changedTouches[0].clientY - y0 > 40) fermerJour(); y0 = null; };
+  lier();
 }
 
 function ligneContrat(c, jour) {

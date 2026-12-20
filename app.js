@@ -256,7 +256,8 @@ function rendre() {
   $("#tabs").hidden = false;
   if (!DATA) DATA = { _vide: true, annee: new Date().getFullYear(), params: {}, rappels: [], france_travail: { heures: 0, objectif: 507, manque: 507 } };
   UI.annee = UI.annee || DATA.annee || new Date().getFullYear();
-  ({ accueil, calendrier, ajouter, rattacher, frais, plus })[UI.tab]();
+  if (!({ accueil: 1, calendrier: 1, ajouter: 1, frais: 1, plus: 1 })[UI.tab]) UI.tab = "accueil";
+  ({ accueil, calendrier, ajouter, frais, plus })[UI.tab]();
   majBadgeRattacher();
   if (meme) ecran.scrollTop = garde; else ecran.scrollTop = 0;
   lier();
@@ -268,6 +269,7 @@ function lier() {
   $$("[data-fichier]").forEach((b) => (b.onclick = () => $("#in-fichier").click()));
   $$("[data-synchro]").forEach((b) => (b.onclick = () => synchroniser(true)));
   $$("[data-aller]").forEach((b) => (b.onclick = () => aller(b.dataset.aller)));
+  $$("[data-tab-aller]").forEach((b) => (b.onclick = () => { UI.tab = b.dataset.tabAller; UI.page = null; rendre(); }));
   $$("[data-contrat]").forEach((b) => (b.onclick = () => formContrat(fiche("contrats", b.dataset.contrat))));
   $$("[data-nouveau]").forEach((b) => (b.onclick = () => FORMS[b.dataset.nouveau](null, b.dataset.jour)));
   $$("[data-edit]").forEach((b) => (b.onclick = () => { const [t, id] = b.dataset.edit.split(":"); FORMS[t](fiche(t, id)); }));
@@ -275,8 +277,10 @@ function lier() {
 
 // Liens de la liste « À faire » du PC vers les écrans du téléphone
 function aller(cible) {
-  const vers = { "a-completer": ["rattacher", null], contrats: ["plus", "contrats"], mois: ["plus", "contrats"], factures: ["frais", null, "factures"],
-    chomage: ["plus", "ft"], ft: ["plus", "ft"], parametres: ["plus", "compte"], impots: ["plus", "impots"], trajets: ["frais", null, "km"], repas: ["frais", null, "repas"] }[cible] || [cible, null];
+  const vers = { "a-completer": ["plus", "documents"], rattacher: ["plus", "documents"], contrats: ["plus", "contrats"], mois: ["plus", "contrats"], factures: ["frais", null, "factures"],
+    chomage: ["plus", "chomage"], ft: ["plus", "chomage"], conges: ["plus", "cs"], parametres: ["plus", "reglages"], impots: ["plus", "impots"], documents: ["plus", "documents"],
+    employeurs: ["plus", "employeurs"], trajets: ["frais", null, "km"], repas: ["frais", null, "repas"] }[cible] || [cible, null];
+  if (!({ accueil: 1, calendrier: 1, ajouter: 1, frais: 1, plus: 1 })[vers[0]]) { vers[0] = "accueil"; vers[1] = null; }
   UI.tab = vers[0]; UI.page = vers[1]; if (vers[2]) UI.seg = vers[2];
   rendre();
 }
@@ -295,37 +299,244 @@ function accueilConnexion() {
   if (b) b.onclick = () => DRIVE.connecter().catch((e) => toast(e.message));
 }
 
-// ------------------------------------------------------------------ Accueil
+// ------------------------------------------------------------------ Accueil (refonte 2026 : blocs, comme le PC)
+const SERVEUR = !DEMO && !!(window.REGIE_CONFIG || {}).serveur;
+// couleur d'un employeur : une classe (aucun style écrit dans le HTML)
+function classeEmp(nom) {
+  const noms = [...new Set(vue("employeurs").map((e) => e.nom).concat(vue("contrats").map((c) => c.employeur)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  return "e" + (Math.max(0, noms.indexOf(nom)) % 6);
+}
+const tuile = (o) => `<${o.href ? `a href="${esc(o.href)}" target="_blank" rel="noopener"` : o.attrs ? `button ${o.attrs}` : "div"} class="tuile ${o.cls || ""}">
+  ${o.haut ? `<small>${o.haut}</small>` : ""}${o.titre ? `<span class="tt">${o.titre}</span>` : ""}${o.sous ? `<span class="ts">${o.sous}</span>` : ""}${o.m != null ? `<b>${o.m}</b>` : ""}
+  </${o.href ? "a" : o.attrs ? "button" : "div"}>`;
+const rangee = (titre, n, tuiles) => `<div class="csep">${titre}${n != null ? ` <span>${n}</span>` : ""}</div><div class="rangee">${tuiles}</div>`;
+// heures d'un contrat tombant dans un mois (grille de jours si elle existe, sinon le contrat entier s'il commence ce mois-là)
+function heuresDuMois(c, mm) {
+  const t = tarifsDe(c);
+  // « heures » d'un groupe de la grille = total du groupe (periodes.py) : réparti sur ses jours
+  if (t.length) return t.reduce((s, x) => s + x.heures * x.jours.filter((j) => j.startsWith(mm)).length / x.jours.length, 0);
+  return (c.date_debut || "").startsWith(mm) ? Number(c.nb_heures || 0) : 0;
+}
+function chiffresAccueil() {
+  const a = DATA.annee, s = DATA.synthese?.[a], d = s?.declaration || {};
+  const mm = AUJ().slice(0, 7), rm = (DATA.revenus_mois || []).find((x) => x.mois === mm) || {};
+  const ft = DATA.france_travail || {}, imp = DATA.impot || {};
+  return {
+    mm, net: rm.total == null ? null : Number(rm.total), estime: !!(rm.salaire_estime || rm.ft_estime),
+    heures: vue("contrats").reduce((t, c) => t + heuresDuMois(c, mm), 0),
+    ft, ok: (ft.heures || 0) >= (ft.objectif || 507), pct: Math.min(100, (ft.heures || 0) / (ft.objectif || 507) * 100),
+    frais: Number(s?.total_frais_reels ?? d.case_1AK ?? 0), dix: Number(d.abattement_10 || 0),
+    impot: imp.impot, impotEstime: !!imp.alerte_estime,
+  };
+}
 function accueil() {
-  const prenom = (DATA.params?.nom || "").trim().split(/\s+/)[0];
-  haut(`Bonjour${prenom ? " " + esc(prenom) : ""}`, `exercice ${DATA.annee}`, etatSynchro());
-  const s = DATA.synthese?.[DATA.annee];
-  const d = s?.declaration || {};
-  const reels = d.conseil === "frais_reels";
-  const ft = DATA.france_travail || {};
-  const pct = Math.min(100, (ft.heures || 0) / (ft.objectif || 507) * 100);
-  const mm = AUJ().slice(0, 7);
-  const ceMois = vue("contrats").filter((c) => (c.date_debut || "").slice(0, 7) === mm);
+  const k = chiffresAccueil(), mois = majuscule(MOIS[Number(k.mm.slice(5)) - 1]);
+  haut(`${mois} <span class="doux">${k.mm.slice(0, 4)}</span>`, "", etatSynchro());
+  const auj = AUJ();
+  const avenir = vue("contrats").flatMap((c) => joursDuContrat(c).filter((j) => j >= auj).map((j) => ({ j, c }))).sort((x, y) => x.j.localeCompare(y.j)).slice(0, 12);
   const rappels = DATA.rappels || [];
   $("#ecran").innerHTML = `
-    ${DATA._vide ? `<div class="carte"><h3>En attente du PC</h3><div class="doux">Ouvre une fois la nouvelle version de Régie sur le PC. Ensuite tout marche ici, même PC éteint. Tu peux déjà envoyer des photos et saisir des contrats.</div>
+    ${DATA._vide ? `<div class="carte"><h3>En attente du PC</h3><div class="doux">Ouvre une fois Régie sur le PC. Ensuite tout marche ici.</div>
       <button class="btn espace-haut" data-photo>Prendre une photo</button></div>` : ""}
-    ${s ? `<div class="carte" data-aller="impots"><h3>Impôts ${DATA.annee}</h3><div class="gros">${eur0(d.case_1AK)}</div><div class="doux">Frais réels, case 1AK</div>
-      <div class="espace-haut-p"><span class="puce ${reels ? "ok" : "ne"}">${reels ? "Frais réels conseillés" : "Abattement 10 % conseillé"}</span>
-      <span class="doux">${reels ? "+" + eur0(Math.max(0, d.case_1AK - d.abattement_10)) + " contre 10 %" : "10 % : " + eur0(d.abattement_10)}</span></div></div>` : ""}
-    ${DATA._vide ? "" : `<div class="carte" data-aller="ft"><h3>France Travail · 507 h</h3>
-      <div class="entre"><span class="gros">${nb(ft.heures)} h</span>
-      <span class="puce ${ft.heures >= ft.objectif ? "ok" : "al"}">${ft.heures >= ft.objectif ? "Seuil atteint" : `Il manque ${nb(ft.manque)} h`}</span></div>
-      <div class="jauge"><i data-pct="${Math.round(pct)}"></i></div>
-      <div class="doux">${ft.anniversaire ? `Date anniversaire dans ${ft.jours_avant} jours` : `Du ${dfr(ft.debut)} au ${dfr(ft.fin)}`}</div></div>`}
-    <div class="carte"><h3>À faire</h3>${rappels.length ? rappels.map((r) => `<button class="ligne" data-aller="${esc(r.aller)}"><span class="g">${esc(r.texte)}</span><span class="fl">›</span></button>`).join("")
-      : `<div class="doux">Rien à faire, tout est à jour.</div>`}</div>
-    <div class="carte" data-aller="calendrier"><h3>${majuscule(MOIS[new Date().getMonth()])}</h3>
-      <div class="mini"><div><b>${ceMois.length}</b><span class="doux">contrat${ceMois.length > 1 ? "s" : ""}</span></div>
-      <div><b>${eur0(ceMois.reduce((t, c) => t + Number(c.brut || 0), 0))}</b><span class="doux">brut</span></div>
-      <div><b>${nb(ceMois.reduce((t, c) => t + joursDuContrat(c).length, 0))}</b><span class="doux">jours</span></div></div></div>
+    <div><small class="doux">Net ${k.estime ? "estimé " : ""}du mois</small><div class="tres-gros">${k.net == null ? "–" : eur0(k.net)}</div></div>
+    <div class="tuiles2">
+      ${tuile({ attrs: 'data-tab-aller="calendrier"', haut: "Heures ce mois", m: nb(k.heures, 1).replace(",0", "") + " h" })}
+      ${tuile({ attrs: 'data-aller="chomage"', cls: k.ok ? "ok" : "", haut: "Renouvellement", m: k.ok ? "507 h atteintes" : `Il manque ${nb(k.ft.manque ?? 507)} h`, sous: `<span class="jauge"><i data-pct="${Math.round(k.pct)}"></i></span>` })}
+      ${tuile({ attrs: 'data-tab-aller="frais"', haut: "Frais réels " + DATA.annee, m: eur0(k.frais), sous: k.dix ? "10 % : " + eur0(k.dix) : "" })}
+      ${tuile({ attrs: 'data-aller="impots"', haut: "Impôt estimé " + DATA.annee, m: k.impot == null ? "–" : eur0(k.impot), sous: k.impotEstime ? '<span class="w">chômage estimé</span>' : "" })}
+    </div>
+    ${rangee("À venir", null, avenir.length ? avenir.map(({ j, c }) => tuile({ attrs: `data-contrat="${esc(c.id)}"`, haut: `<i class="ty ${classeEmp(c.employeur)}"></i>${esc(majuscule(JOURS[new Date(j + "T12:00").getDay()]).slice(0, 3))} ${Number(j.slice(8))} ${MOIS_C[Number(j.slice(5, 7)) - 1].toLowerCase()}`, titre: esc(c.employeur || "Contrat"), sous: esc(c.lieu || c.poste || "") })).join("") : `<div class="doux">Rien de prévu.</div>`)}
+    ${rappels.length ? rangee("À faire", rappels.length, rappels.map((r) => tuile({ cls: "warn", attrs: `data-aller="${esc(r.aller)}"`, titre: esc(r.texte) })).join("")) : ""}
     <div class="sync">${pied()}</div>`;
 }
+
+// ------------------------------------------------------------------ Plus
+const PAGES = {
+  chomage: "Chômage", cs: "Congés Spectacles", impots: "Impôts", documents: "Documents", employeurs: "Employeurs", moi: "Moi", reglages: "Réglages",
+};
+function plus() {
+  if (UI.page) return (PAGE[UI.page] || PAGE.reglages)();
+  haut("Plus", "", etatSynchro());
+  const k = chiffresAccueil(), cs = csEnCours(), mm = AUJ().slice(0, 7);
+  const resume = {
+    chomage: k.ok ? "507 h atteintes" : `Il manque ${nb(k.ft.manque ?? 507)} h`,
+    cs: cs ? "Estimé " + eur0(cs.indemnite) : "",
+    impots: k.impot == null ? "" : eur0(k.impot) + " estimé",
+    documents: `${(DATA.documents || []).filter((d) => (d.date || "").startsWith(mm)).length} ce mois`,
+    employeurs: `${vue("employeurs").length}`,
+    moi: "", reglages: DEMO ? "Démo" : "",
+  };
+  $("#ecran").innerHTML = `<div class="menu-l">${Object.entries(PAGES).map(([p, l]) => `<button class="ligne" data-page="${p}"><span class="g">${l}</span><span class="fl">${esc(resume[p])} ›</span></button>`).join("")}</div>
+    <div class="sync">${pied()}</div>`;
+  $$("[data-page]").forEach((b) => (b.onclick = () => { UI.page = b.dataset.page; rendre(); }));
+}
+function csEnCours() {
+  const l = DATA.conges || [];
+  return l.find((x) => x.etat === "en_cours") || l[l.length - 1] || null;
+}
+
+// Vue globale : « Du 09/03 au 20/11 · 42 jours · 310 h · 9 800 € »
+function resumeAnnee(l) {
+  const js = [...new Set(l.flatMap(joursDuContrat))].sort();
+  const h = l.reduce((t, c) => t + Number(c.nb_heures || 0), 0), ca = l.reduce((t, c) => t + Number(c.nb_cachets || 0), 0);
+  const b = l.reduce((t, c) => t + Number(c.brut || 0), 0);
+  return `<div class="carte"><h3>Total ${UI.annee}</h3><div class="resume-c">${js.length ? `Du ${dcourt(js[0])} au ${dcourt(js[js.length - 1])} · ` : ""}${js.length} jour${js.length > 1 ? "s" : ""}${h ? ` · ${nb(h, 1).replace(",0", "")} h` : ""}${ca ? ` · ${nb(ca, 1).replace(",0", "")} cachet${ca > 1 ? "s" : ""}` : ""} · <b>${eur0(b)}</b></div>
+    <div class="doux">${l.length} contrat${l.length > 1 ? "s" : ""}</div></div>`;
+}
+const navAnnee = () => `<div class="nav-mois"><button id="a-prec" aria-label="Année précédente">‹</button><button id="a-suiv" aria-label="Année suivante">›</button></div>`;
+const lierAnnee = () => { const p = $("#a-prec"), s = $("#a-suiv"); if (p) p.onclick = () => { UI.annee--; rendre(); }; if (s) s.onclick = () => { UI.annee++; rendre(); }; };
+const ligneV = (g, d) => `<div class="ligne"><span class="g">${g}</span><span class="d"><b>${d}</b></span></div>`;
+
+const PAGE = {
+  contrats() {
+    haut("Contrats", String(UI.annee), `<button class="lien" data-nouveau="contrats">+ Nouveau</button>`, "Plus");
+    const l = vue("contrats").filter((c) => String(c.date_debut || c.annee).startsWith(String(UI.annee))).sort((x, y) => (y.date_debut || "").localeCompare(x.date_debut || ""));
+    const parMois = {};
+    l.forEach((c) => (parMois[(c.date_debut || "").slice(0, 7)] = [...(parMois[(c.date_debut || "").slice(0, 7)] || []), c]));
+    $("#ecran").innerHTML = (l.length ? Object.entries(parMois).map(([m, cs]) => `<div class="carte"><h3>${m ? majuscule(MOIS[Number(m.slice(5, 7)) - 1]) : "Sans date"} · ${eur0(cs.reduce((t, c) => t + Number(c.brut || 0), 0))}</h3>
+      ${cs.map((c) => ligneContrat(c)).join("")}</div>`).join("") + resumeAnnee(l) : `<div class="vide">Aucun contrat en ${UI.annee}.</div>`)
+      + `<div class="centre-f">${navAnnee()}</div>`;
+    lierAnnee();
+  },
+  chomage() {
+    haut("Chômage", "", "", "Plus");
+    const k = chiffresAccueil(), ft = k.ft;
+    const droits = (DATA.droits_ft || []).slice().sort((x, y) => (y.date_debut || "").localeCompare(x.date_debut || ""));
+    const d0 = droits[0];
+    const mois = (DATA.estimation_ft?.mois || []).filter((m) => m.jours_payes || m.net || m.verse_net);
+    const verse = mois.reduce((t, m) => t + Number(m.verse_net || 0), 0);
+    const estime = mois.filter((m) => m.verse_net == null).reduce((t, m) => t + Number(m.net || 0), 0);
+    $("#ecran").innerHTML = `
+      <div><small class="doux">Renouvellement${ft.debut ? ` · du ${dfr(ft.debut)} au ${dfr(ft.fin)}` : ""}</small>
+      <div class="tres-gros ${k.ok ? "ok-t" : ""}">${k.ok ? "507 h atteintes" : `Il manque ${nb(ft.manque ?? 507)} h`}</div>
+      <div class="jauge grande"><i data-pct="${Math.round(k.pct)}"></i></div><small class="doux">${nb(ft.heures)} h sur ${ft.objectif || 507} h${ft.anniversaire ? ` · date anniversaire dans ${ft.jours_avant} jours` : ""}</small></div>
+      <div class="tuiles2">
+        ${tuile({ haut: "Versé " + DATA.annee, m: eur0(verse) })}
+        ${tuile({ cls: estime ? "warn" : "", haut: "Estimé, pas encore versé", m: eur0(estime) })}
+        ${d0 ? tuile({ haut: "Allocation par jour", m: eur(d0.aj_nette), sous: "nette" }) : ""}
+        ${d0 ? tuile({ haut: "Fin des droits", m: dfr(d0.fin || d0.date_fin) || "–" }) : ""}
+      </div>
+      ${d0 ? `<div class="csep">Mes droits</div><div class="liste">
+        ${ligneV("Depuis le", dfr(d0.date_debut))}${d0.annexe ? ligneV("Annexe", esc(d0.annexe)) : ""}
+        ${d0.salaire_reference ? ligneV("Salaire de référence", eur0(d0.salaire_reference)) : ""}${d0.heures ? ligneV("Heures retenues", nb(d0.heures) + " h") : ""}</div>` : ""}
+      ${mois.length ? `<div class="csep">Mois par mois</div><div class="liste">${mois.map((m) => `<div class="ligne"><span class="g">${majuscule(MOIS[Number(m.mois.slice(5, 7)) - 1])}
+        <span class="doux"> · ${m.jours_payes} j payés</span></span><span class="d"><b>${eur0(m.verse_net ?? m.net)}</b>${m.verse_net == null ? `<br><span class="doux">estimé</span>` : ""}</span></div>`).join("")}</div>` : ""}`;
+  },
+  // ancien nom, gardé pour les liens « À faire » du PC
+  ft() { UI.page = "chomage"; return PAGE.chomage(); },
+  cs() {
+    haut("Congés Spectacles", "", "", "Plus");
+    const l = (DATA.conges || []).slice().reverse(), c = csEnCours();
+    $("#ecran").innerHTML = c ? `
+      <div><small class="doux">Période du ${dfr(c.debut)} au ${dfr(c.fin)} · versé à partir du ${dfr(c.versement)}</small>
+      <div class="tres-gros">${eur0(c.indemnite)}</div><small class="doux">${c.etat === "en_cours" ? "estimé à ce jour" : "estimé"}</small></div>
+      <div class="tuiles2">
+        ${tuile({ haut: "Jours de congé", m: nb(c.jours_conges, 1).replace(",0", "") + " j" })}
+        ${tuile({ haut: "Brut de la période", m: eur0(c.brut) })}
+        ${c.plafond_jour ? tuile({ haut: "Plafond par jour", m: eur0(c.plafond_jour) }) : ""}
+        ${tuile({ haut: "Contrats", m: nb(c.nb_contrats) })}
+      </div>
+      ${l.length > 1 ? `<div class="csep">Périodes</div><div class="liste">${l.map((x) => ligneV(`${dfr(x.debut).slice(-4)}-${dfr(x.fin).slice(-4)}<span class="doux"> · ${x.recu != null ? "reçu" : "estimé"}</span>`, eur0(x.recu ?? x.indemnite))).join("")}</div>` : ""}`
+      : `<div class="vide">Rien à estimer pour l'instant.</div>`;
+  },
+  impots() {
+    const a = UI.annee, s = DATA.synthese?.[a], imp = a === DATA.annee ? DATA.impot : null;
+    haut(`Impôts <span class="doux">${a}</span>`, "", navAnnee(), "Plus");
+    if (!s) { $("#ecran").innerHTML = `<div class="vide">Pas de chiffres pour ${a} sur le téléphone.</div>`; return lierAnnee(); }
+    const d = s.declaration || {}, reels = imp ? imp.deduction_type === "frais réels" : d.conseil === "frais_reels";
+    const cas = (l, v, cls = "") => `<div class="cas ${cls}"><span>${l}</span><b>${v}</b></div>`;
+    $("#ecran").innerHTML = `
+      ${imp ? `<div><small class="doux">Impôt estimé pour l'année</small><div class="tres-gros">${eur0(imp.impot)}</div>
+        <small class="doux">${reels ? "Frais réels plus avantageux" : "Forfait 10 % plus avantageux"}</small></div>
+        <div class="csep">Du revenu à l'impôt</div><div class="cascade">
+        ${cas("Revenus", eur0(Number(imp.revenu_imposable || 0) + Number(imp.deduction || 0)))}
+        ${cas(imp.deduction_type === "frais réels" ? "− Frais réels" : "− Forfait 10 %", eur0(imp.deduction), "moins")}
+        ${cas("= Revenu imposable", eur0(imp.revenu_imposable), "egal")}
+        ${Number(imp.dons_reduction) ? cas("− Dons", eur0(imp.dons_reduction), "moins") : ""}
+        ${cas("= Impôt estimé", eur0(imp.impot), "egal fort")}
+        ${Number(imp.deja_preleve) ? cas("Déjà prélevé", eur0(imp.deja_preleve), "moins") : ""}</div>
+        ${imp.alerte_estime ? `<p class="w">Plus de la moitié des revenus sont du chômage estimé.</p>` : ""}` : ""}
+      <div class="csep">Cases de la déclaration</div>
+      <div class="tuiles2">
+        ${tuile({ haut: "Case 1AJ", titre: "Salaires", m: eur0(d.case_1AJ) })}
+        ${tuile({ haut: "Case 1AK", titre: "Frais réels", m: eur0(d.case_1AK), cls: reels ? "ok" : "" })}
+        ${d.case_1AP ? tuile({ haut: "Case 1AP", titre: "Chômage", m: eur0(d.case_1AP) }) : ""}
+        ${tuile({ haut: "Forfait 10 %", titre: "Si pas de frais réels", m: eur0(d.abattement_10), cls: reels ? "" : "ok" })}
+      </div>
+      ${(s.frais?.groupes || []).length ? `<div class="csep">Détail des frais</div><div class="liste">${s.frais.groupes.map(([g, tot]) => ligneV(esc(g), eur0(tot))).join("")}</div>` : ""}`;
+    lierAnnee();
+  },
+  documents() {
+    haut("Documents", "", "", "Plus");
+    const NOMS = { recap: "Récap", contrat: "Contrats", fiche_paie: "Bulletins", aem: "AEM", conges: "Congés Spectacles", facture: "Frais", frais: "Frais", indemnite: "France Travail", impots: "Impôts", autre: "Autres" };
+    const ORDRE = Object.keys(NOMS);
+    const q = (UI.qdoc || "").toLowerCase();
+    const l = (DATA.documents || []).filter((d) => !q || (d.nom || "").toLowerCase().includes(q)).sort((x, y) => (y.date || "").localeCompare(x.date || ""));
+    const parMois = {};
+    l.forEach((d) => { const m = (d.date || "").slice(0, 7) || "sans"; (parMois[m] = parMois[m] || {}); (parMois[m][d.type] = parMois[m][d.type] || []).push(d); });
+    const nomMois = (m) => (m === "sans" ? "Sans date" : `${majuscule(MOIS[Number(m.slice(5, 7)) - 1])} ${m.slice(0, 4)}`);
+    $("#ecran").innerHTML = `<input class="champ-r" type="search" id="q-doc" aria-label="Chercher un document" value="${esc(UI.qdoc || "")}">`
+      + (l.length ? Object.entries(parMois).map(([m, types]) => `<div class="mois-t">${nomMois(m)}</div>` + Object.entries(types).sort(([a], [b]) => ORDRE.indexOf(a) - ORDRE.indexOf(b))
+        .map(([t, ds]) => rangee(NOMS[t] || esc(t), ds.length, ds.map((d) => tuile({ href: SERVEUR ? `/fichiers/${encodeURIComponent(d.id)}` : "", haut: `<i class="ty d-${esc(d.type)}"></i>${dcourt(d.date)}`, titre: esc(d.nom) })).join(""))).join("")).join("")
+        : `<div class="vide">${q ? "Aucun document trouvé." : "Aucun document."}</div>`);
+    const c = $("#q-doc");
+    c.oninput = () => { UI.qdoc = c.value; clearTimeout(c.t); c.t = setTimeout(() => { if (UI.tab !== "plus" || UI.page !== "documents") return; rendre(); const n = $("#q-doc"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
+  },
+  employeurs() {
+    haut("Employeurs", "", `<button class="btn-p" data-nouveau="employeurs">+ Nouveau</button>`, "Plus");
+    const MODES = { aucun: "rien", plafond: "remboursé sur ticket, max", panier: "panier fixe", exonere: "défraiement" };
+    const l = vue("employeurs").sort((a, b) => String(a.nom || "").localeCompare(String(b.nom || ""), "fr"));
+    $("#ecran").innerHTML = `<div class="liste">${l.length ? l.map((e) => { const r = e.regle_repas; return `<button class="ligne" data-edit="employeurs:${esc(e.id)}"><span class="g"><b><i class="ty ${classeEmp(e.nom)}"></i>${esc(e.nom)}</b>
+      <span class="doux">${r && r.mode ? `Repas : ${MODES[r.mode] || esc(r.mode)}${r.montant && r.mode !== "aucun" ? " " + eur(r.montant) : ""}` : e.annee ? `${e.annee.contrats} contrat${e.annee.contrats > 1 ? "s" : ""} en ${DATA.annee} · ${eur0(e.annee.brut)}` : esc(e.adresse || "")}</span></span>
+      <span class="crayon" aria-label="Modifier"></span></button>`; }).join("") : `<div class="vide">Aucun employeur.</div>`}</div>`;
+  },
+  moi() {
+    haut("Moi", "", "", "Plus");
+    const p = DATA.params || {}, v = p.vehicule || {}, b = (p.bureau || {})[String(DATA.annee)] || null;
+    const fixes = vue("frais_fixes").filter((x) => !x.annee || Number(x.annee) === DATA.annee);
+    const d0 = (DATA.droits_ft || []).slice().sort((x, y) => (y.date_debut || "").localeCompare(x.date_debut || ""))[0];
+    const PROF = { autre: "Technicien", artiste: "Artiste", dramatique: "Artiste dramatique" };
+    $("#ecran").innerHTML = `<div class="tuiles2">
+      ${tuile({ titre: "Identité", sous: [esc(p.nom || ""), PROF[p.profession] || esc(p.profession || "")].filter(Boolean).join(" · ") || "à remplir sur le PC" })}
+      ${tuile({ titre: "Domicile", sous: esc(p.adresse_domicile || "à remplir sur le PC") })}
+      ${tuile({ titre: "Foyer et impôt", sous: `${nb(p.parts_foyer || 1, 1).replace(",0", "")} part${Number(p.parts_foyer || 1) > 1 ? "s" : ""}${p.taux_pas ? ` · PAS ${nb(p.taux_pas, 1)} %` : ""}` })}
+      ${tuile({ titre: "Véhicule", sous: v.cv ? `${esc(v.cv)} CV${v.electrique ? " · électrique" : ""}` : "à remplir sur le PC" })}
+      ${tuile({ titre: "Bureau", sous: b && b.piece ? `${nb(b.piece)} m² sur ${nb(b.total)} m²` : "à remplir sur le PC" })}
+      ${tuile({ attrs: 'data-moi="fixes"', titre: "Frais fixes", sous: `${fixes.length} frais` })}
+      ${tuile({ attrs: 'data-aller="chomage"', titre: "France Travail", sous: d0 ? `Droits au ${dfr(d0.date_debut)}` : "pas de fiche" })}
+    </div>
+    <div id="moi-fixes" ${UI.moi === "fixes" ? "" : "hidden"}><div class="csep">Frais fixes ${DATA.annee}</div><div class="liste">
+      ${fixes.length ? fixes.map((x) => `<button class="ligne" data-edit="frais_fixes:${esc(x.id)}"><span class="g"><b>${esc(x.libelle || x.nature || "Frais fixe")}</b>
+        <span class="doux">${x.periodicite === "an" ? "par an" : "par mois"} · ${nb(x.part_pro)} % pro</span></span><span class="d"><b>${eur(x.montant)}</b></span></button>`).join("") : `<div class="vide">Aucun frais fixe.</div>`}</div>
+      <button class="btn2" data-nouveau="frais_fixes"><span>+ Nouveau frais fixe</span><span class="fl">›</span></button></div>`;
+    $$("[data-moi]").forEach((x) => (x.onclick = () => { UI.moi = UI.moi === "fixes" ? null : "fixes"; rendre(); }));
+  },
+  reglages() {
+    haut("Réglages", "", "", "Plus");
+    const theme = stock.get(PFX + "theme") || "sombre";
+    $("#ecran").innerHTML = `<div class="liste">
+      <div class="ligne"><span class="g">Thème</span><div class="seg"><button data-theme="sombre" class="${theme === "sombre" ? "on" : ""}">Sombre</button><button data-theme="clair" class="${theme === "clair" ? "on" : ""}">Clair</button></div></div>
+      <div class="ligne"><span class="g">${DEMO ? "Démo, données inventées" : esc(DRIVE.nom)}</span><span class="${DEMO ? "doux" : "ok-t"}">${DEMO ? "Démo" : "Connecté"}</span></div>
+      ${SERVEUR ? "" : `<div class="ligne"><span class="g">Dossier</span><span class="doux">${esc(DRIVE.dossier || "Applications / Régie")}</span></div>`}
+      ${enAttente() ? `<div class="ligne"><span class="g">En attente du PC</span><span class="doux">${enAttente()} modification(s)</span></div>` : ""}</div>
+      <button class="btn2" data-synchro><span>Actualiser maintenant</span></button>
+      ${DEMO ? "" : `<button class="btn2" id="btn-verrou"><span>Verrouiller maintenant</span></button>`}
+      ${DEMO ? `<a class="btn2" href="./"><span>Quitter la démo</span></a>` : `<button class="danger" id="btn-deco">Se déconnecter et tout effacer du téléphone</button>`}`;
+    const v = $("#btn-verrou");
+    if (v) v.onclick = verrouiller;
+    $$("[data-theme]").forEach((b) => (b.onclick = () => { stock.set(PFX + "theme", b.dataset.theme); rendre(); }));
+    const d = $("#btn-deco");
+    if (d) d.onclick = async () => {
+      if (enAttente() && !d.dataset.sur) {
+        d.dataset.sur = "1"; d.textContent = `${enAttente()} modification(s) pas encore reçues par le PC : toucher encore pour tout effacer`;
+        return;
+      }
+      await toutEffacer();
+    };
+  },
+  compte() { UI.page = "reglages"; return PAGE.reglages(); },
+};
+
 
 function pied() {
   const g = DATA?.genere ? new Date(DATA.genere) : null;
@@ -649,116 +860,6 @@ function frais() {
   $("#a-prec").onclick = () => { UI.annee--; rendre(); };
   $("#a-suiv").onclick = () => { UI.annee++; rendre(); };
 }
-
-// ------------------------------------------------------------------ Plus
-const PAGES = {
-  contrats: "Contrats", employeurs: "Employeurs", ft: "France Travail", impots: "Synthèse impôts", documents: "Documents", compte: "Compte",
-};
-function plus() {
-  if (UI.page) return PAGE[UI.page]();
-  haut("Plus", "", etatSynchro());
-  const l = (k, d = "") => `<button class="ligne" data-page="${k}"><span class="g">${PAGES[k]}</span><span class="fl">${d} ›</span></button>`;
-  $("#ecran").innerHTML = `
-    <div class="carte"><h3>Revenus</h3>${l("contrats")}${l("employeurs")}${l("ft")}</div>
-    <div class="carte"><h3>Impôts</h3>${l("impots")}${l("documents")}</div>
-    <div class="carte"><h3>Sur le PC seulement</h3><div class="doux">Calcul des km, lecture des PDF et des photos, dossier Récap, sauvegardes, réglages.</div></div>
-    <div class="carte"><h3>Compte</h3>${l("compte", DEMO ? "Démo" : DRIVE.nom)}</div>
-    <div class="sync">${pied()}</div>`;
-  $$("[data-page]").forEach((b) => (b.onclick = () => { UI.page = b.dataset.page; rendre(); }));
-}
-
-// Vue globale : « Du 09/03 au 20/11 · 42 jours · 310 h · 9 800 € »
-function resumeAnnee(l) {
-  const js = [...new Set(l.flatMap(joursDuContrat))].sort();
-  const h = l.reduce((t, c) => t + Number(c.nb_heures || 0), 0), ca = l.reduce((t, c) => t + Number(c.nb_cachets || 0), 0);
-  const b = l.reduce((t, c) => t + Number(c.brut || 0), 0);
-  return `<div class="carte"><h3>Total ${UI.annee}</h3><div class="resume-c">${js.length ? `Du ${dcourt(js[0])} au ${dcourt(js[js.length - 1])} · ` : ""}${js.length} jour${js.length > 1 ? "s" : ""}${h ? ` · ${nb(h, 1).replace(",0", "")} h` : ""}${ca ? ` · ${nb(ca, 1).replace(",0", "")} cachet${ca > 1 ? "s" : ""}` : ""} · <b>${eur0(b)}</b></div>
-    <div class="doux">${l.length} contrat${l.length > 1 ? "s" : ""}</div></div>`;
-}
-
-const PAGE = {
-  contrats() {
-    haut("Contrats", String(UI.annee), `<button class="lien" data-nouveau="contrats">+ Nouveau</button>`, "Plus");
-    const l = vue("contrats").filter((c) => String(c.date_debut || c.annee).startsWith(String(UI.annee))).sort((x, y) => (y.date_debut || "").localeCompare(x.date_debut || ""));
-    const parMois = {};
-    l.forEach((c) => (parMois[(c.date_debut || "").slice(0, 7)] = [...(parMois[(c.date_debut || "").slice(0, 7)] || []), c]));
-    $("#ecran").innerHTML = (l.length ? Object.entries(parMois).map(([m, cs]) => `<div class="carte"><h3>${m ? majuscule(MOIS[Number(m.slice(5, 7)) - 1]) : "Sans date"} · ${eur0(cs.reduce((t, c) => t + Number(c.brut || 0), 0))}</h3>
-      ${cs.map((c) => ligneContrat(c)).join("")}</div>`).join("") + resumeAnnee(l) : `<div class="vide">Aucun contrat en ${UI.annee}.</div>`)
-      + `<div class="nav-mois centre-f"><button id="a-prec">‹</button><button id="a-suiv">›</button></div>`;
-    $("#a-prec").onclick = () => { UI.annee--; rendre(); };
-    $("#a-suiv").onclick = () => { UI.annee++; rendre(); };
-  },
-  employeurs() {
-    haut("Employeurs", "", `<button class="lien" data-nouveau="employeurs">+ Nouveau</button>`, "Plus");
-    const l = vue("employeurs");
-    $("#ecran").innerHTML = `<div class="carte">${l.length ? l.map((e) => `<button class="ligne" data-edit="employeurs:${esc(e.id)}"><span class="g"><b>${esc(e.nom)}</b>
-      <span class="doux">${e.annee ? `${e.annee.contrats} contrat${e.annee.contrats > 1 ? "s" : ""} en ${DATA.annee} · ${eur0(e.annee.brut)}` : esc(e.adresse || "")}</span></span><span class="fl">›</span></button>`).join("") : `<div class="vide">Aucun employeur.</div>`}</div>`;
-  },
-  ft() {
-    haut("France Travail", "", "", "Plus");
-    const ft = DATA.france_travail || {}, pct = Math.min(100, (ft.heures || 0) / (ft.objectif || 507) * 100);
-    const droits = (DATA.droits_ft || []).slice().sort((x, y) => (y.date_debut || "").localeCompare(x.date_debut || ""));
-    const mois = (DATA.estimation_ft?.mois || []).filter((m) => m.jours_payes || m.net);
-    $("#ecran").innerHTML = `<div class="carte"><h3>507 h</h3><div class="gros">${nb(ft.heures)} h <span class="doux">sur ${ft.objectif || 507} h</span></div>
-      <div class="jauge"><i data-pct="${Math.round(pct)}"></i></div><div class="doux">Période du ${dfr(ft.debut)} au ${dfr(ft.fin)}${ft.anniversaire ? `. Date anniversaire dans ${ft.jours_avant} jours` : ""}.</div></div>
-      ${droits.length ? `<div class="carte"><h3>Mes droits</h3>${droits.map((d) => `<div class="ligne"><span class="g"><b>Depuis le ${dfr(d.date_debut)}</b>
-        <span class="doux">Annexe ${esc(d.annexe)}${d.fin || d.date_fin ? " · fin " + dfr(d.fin || d.date_fin) : ""}</span></span><span class="d"><b>${eur(d.aj_nette)}</b><br><span class="doux">net / jour</span></span></div>`).join("")}</div>` : ""}
-      ${mois.length ? `<div class="carte"><h3>Estimation ${DATA.annee}</h3>${mois.map((m) => `<div class="ligne"><span class="g">${majuscule(MOIS[Number(m.mois.slice(5, 7)) - 1])}
-        <span class="doux">${m.jours_payes} j payés</span></span><span class="d"><b>${eur0(m.net)}</b>${m.verse_net != null ? `<br><span class="doux">versé ${eur0(m.verse_net)}</span>` : ""}</span></div>`).join("")}</div>` : ""}
-      <div class="carte"><div class="doux">Les fiches de droits se saisissent sur le PC.</div></div>`;
-  },
-  impots() {
-    const a = UI.annee, s = DATA.synthese?.[a];
-    haut("Synthèse impôts", String(a), `<div class="nav-mois"><button id="a-prec">‹</button><button id="a-suiv">›</button></div>`, "Plus");
-    if (!s) { $("#ecran").innerHTML = `<div class="vide">Pas de synthèse pour ${a} sur le téléphone.</div>`; }
-    else {
-      const d = s.declaration;
-      $("#ecran").innerHTML = `<div class="carte"><h3>Déclaration</h3>
-        <div class="ligne"><span class="g">Case 1AJ, salaires</span><b>${eur0(d.case_1AJ)}</b></div>
-        <div class="ligne"><span class="g">Case 1AK, frais réels</span><b>${eur0(d.case_1AK)}</b></div>
-        ${d.case_1AP ? `<div class="ligne"><span class="g">Case 1AP, chômage</span><b>${eur0(d.case_1AP)}</b></div>` : ""}
-        <div class="ligne"><span class="g">Abattement de 10 %</span><b>${eur0(d.abattement_10)}</b></div>
-        <div class="ligne"><span class="g">Conseil</span><span class="puce ${d.conseil === "frais_reels" ? "ok" : "ne"}">${d.conseil === "frais_reels" ? `Frais réels, ${eur0(d.gain)} de moins imposés` : "Abattement 10 %"}</span></div></div>
-        ${(s.frais?.groupes || []).map(([g, tot, lignes]) => `<div class="carte"><h3>${esc(g)} · ${eur0(tot)}</h3>${lignes.map(([lib, m, det]) => `<div class="ligne"><span class="g">${esc(lib)}${det ? `<span class="doux"> · ${esc(det)}</span>` : ""}</span><span class="d">${eur(m)}</span></div>`).join("")}</div>`).join("")}`;
-    }
-    $("#a-prec").onclick = () => { UI.annee--; rendre(); };
-    $("#a-suiv").onclick = () => { UI.annee++; rendre(); };
-  },
-  documents() {
-    haut("Documents", "", "", "Plus");
-    const NOMS = { contrat: "Contrats", fiche_paie: "Bulletins", aem: "AEM", facture: "Factures", conges: "Congés Spectacles", indemnite: "France Travail", impots: "Impôts", autre: "Autres" };
-    const parType = {};
-    (DATA.documents || []).forEach((d) => (parType[d.type] = [...(parType[d.type] || []), d]));
-    $("#ecran").innerHTML = `<button class="btn" data-photo>Prendre une photo</button>`
-      + (Object.keys(parType).length ? Object.entries(parType).map(([t, ds]) => `<div class="carte"><h3>${NOMS[t] || esc(t)} · ${ds.length}</h3>
-        ${ds.slice(0, 30).map((d) => `<div class="ligne"><span class="g"><b>${esc(d.nom)}</b></span><span class="doux">${dcourt(d.date)}</span></div>`).join("")}</div>`).join("")
-        : `<div class="vide">Aucun document.</div>`)
-      + `<div class="carte"><div class="doux">L'aperçu des PDF et la vérification des documents se font sur le PC.</div></div>`;
-  },
-  compte() {
-    haut("Compte", "", "", "Plus");
-    const theme = stock.get(PFX + "theme") || "sombre";
-    $("#ecran").innerHTML = `<div class="carte"><h3>Drive</h3>
-      <div class="ligne"><span class="g">${DEMO ? "Démo, données inventées" : DRIVE.nom}</span><span class="puce ${DEMO ? "ne" : "ok"}">${DEMO ? "Démo" : "Connecté"}</span></div>
-      <div class="ligne"><span class="g">Dossier</span><span class="doux">${esc(DRIVE.dossier || "Applications / Régie")}</span></div></div>
-      <div class="carte"><h3>Affichage</h3><div class="seg"><button data-theme="sombre" class="${theme === "sombre" ? "on" : ""}">Sombre</button><button data-theme="clair" class="${theme === "clair" ? "on" : ""}">Clair</button></div></div>
-      <button class="btn2" data-synchro><span>Actualiser maintenant</span></button>
-      ${enAttente() ? `<div class="carte"><div class="doux">${enAttente()} modification(s) attendent que Régie tourne sur le PC.</div></div>` : ""}
-      ${DEMO ? "" : `<button class="btn2" id="btn-verrou"><span>Verrouiller maintenant</span></button>`}
-      ${DEMO ? `<a class="btn2" href="./"><span>Quitter la démo</span></a>` : `<button class="danger" id="btn-deco">Se déconnecter et tout effacer du téléphone</button>`}`;
-    const v = $("#btn-verrou");
-    if (v) v.onclick = verrouiller;
-    $$("[data-theme]").forEach((b) => (b.onclick = () => { stock.set(PFX + "theme", b.dataset.theme); rendre(); }));
-    const d = $("#btn-deco");
-    if (d) d.onclick = async () => {
-      if (enAttente() && !d.dataset.sur) {
-        d.dataset.sur = "1"; d.textContent = `${enAttente()} modification(s) pas encore reçues par le PC : toucher encore pour tout effacer`;
-        return;
-      }
-      await toutEffacer();
-    };
-  },
-};
 
 // Déconnexion : le compte, les données, la base et les modifications en attente sont effacés du téléphone
 async function toutEffacer() {

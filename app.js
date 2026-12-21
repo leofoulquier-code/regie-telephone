@@ -289,7 +289,7 @@ function accueilConnexion() {
   haut("", "");
   $("#haut").innerHTML = "";
   const pret = DRIVE.pret();
-  $("#ecran").innerHTML = `<div class="bienvenue"><img src="icone-180.png" alt=""><h1 class="sans-marge">Régie</h1>
+  $("#ecran").innerHTML = `<div class="bienvenue"><h1 class="sans-marge logo-mot">Re<b>gie</b></h1>
     ${pret ? `<p class="doux">Connecte ton compte Microsoft. Régie n'aura accès qu'à un seul dossier de ton OneDrive : Applications / Régie.</p>
       <p class="doux">Microsoft doit te demander seulement « accès aux fichiers de l'application ». S'il demande plus (tous tes fichiers, tes mails…), refuse : ce n'est pas Régie.</p>
       <button class="btn" id="btn-connexion">Se connecter avec Microsoft</button>`
@@ -547,7 +547,7 @@ function pied() {
 
 // ------------------------------------------------------------------ Calendrier
 // Vues : mois (les mois défilent au doigt), 3 mois (plus petit), année. Toucher un jour ouvre sa fiche en bas.
-const VUES_CAL = { mois: "Mois", trois: "3 mois", annee: "Année" };
+const VUES_CAL = { mois: "Mois", liste: "Liste", annee: "Année" };
 const NOMS_DOC = { contrat: "Contrat", fiche_paie: "Bulletin", aem: "AEM", conges: "Congés", facture: "Facture", frais: "Frais", repas: "Repas", indemnite: "France Travail", impots: "Impôts", autre: "Autre" };
 const ONGLETS_DOC = [["contrat", "Contrat"], ["fiche_paie", "Bulletin"], ["aem", "AEM"], ["conges", "Congés"], ["frais", "Frais"]];
 const cleMois = (a, m) => `${a}-${String(m + 1).padStart(2, "0")}`;
@@ -582,8 +582,9 @@ function grilleMois(a, m, info, classe = "") {
       + `${x && x.items.length > 1 ? `<small class="x">x${x.items.length}</small>` : ""}${x && x.docs ? `<small class="pt"></small>` : ""}`
       + `<span>${j}</span>${barres ? `<span class="barres">${barres}</span>` : ""}</button>`;
   }
+  const n = presta + prepa;
   return `<section class="mois-cal ${classe}" data-mois="${cleMois(a, m)}"><div class="mois-t"><b>${majuscule(MOIS[m])} ${a}</b>`
-    + `<span class="doux">${[presta ? `${presta} j presta` : "", prepa ? `${prepa} j prépa` : ""].filter(Boolean).join(" · ")}</span></div><div class="grille cal">${cases}</div></section>`;
+    + `<span class="doux">${n ? `${n} jour${n > 1 ? "s" : ""}` : ""}</span></div><div class="grille cal">${cases}</div></section>`;
 }
 
 function blocAnnee(a, info) {
@@ -603,7 +604,7 @@ function blocAnnee(a, info) {
   let jp = 0, jr = 0;
   Object.entries(info).forEach(([k, x]) => { if (k.startsWith(a + "-")) { if (x.presta) jp++; else jr++; } });
   return `<section class="annee-cal" data-mois="${a}-01"><div class="mois-t"><b>${a}</b></div>
-    <div class="carte mini4"><div><b>${jp}</b><span class="doux">j presta</span></div><div><b>${jr}</b><span class="doux">j prépa</span></div>
+    <div class="carte mini4"><div><b>${jp + jr}</b><span class="doux">jours</span></div><div><b>${nb(cs.reduce((t, c) => t + Number(c.nb_heures || 0), 0))}</b><span class="doux">heures</span></div>
     <div><b>${cs.length}</b><span class="doux">contrats</span></div><div><b>${eur0(cs.reduce((t, c) => t + Number(c.brut || 0), 0))}</b><span class="doux">brut</span></div></div>
     <div class="an-grille">${h}</div></section>`;
 }
@@ -611,12 +612,14 @@ function blocAnnee(a, info) {
 function calendrier() {
   const auj = new Date();
   UI.vueCal = UI.vueCal || stock.get(PFX + "vue-cal") || "mois";
+  if (!VUES_CAL[UI.vueCal]) UI.vueCal = "mois";
   UI.cal = UI.cal || { a: auj.getFullYear(), m: auj.getMonth() };
   const v = UI.vueCal, info = infoJours();
   $("#haut").innerHTML = `<div class="haut-cal">
     <div class="seg seg-cal">${Object.entries(VUES_CAL).map(([k, t]) => `<button data-vue="${k}" class="${k === v ? "on" : ""}">${t}</button>`).join("")}</div>
-    <div class="entre-c"><span><span class="puce ac">Presta</span> <span class="puce pr">Prépa</span></span><button class="puce-b" id="cal-auj">Aujourd'hui</button></div>
-    ${v === "annee" ? "" : `<div class="grille jours-sem">${["L", "M", "M", "J", "V", "S", "D"].map((x) => `<span class="e">${x}</span>`).join("")}</div>`}</div>`;
+    <div class="entre-c"><span class="doux">${v === "liste" ? `${majuscule(MOIS[UI.cal.m])} ${UI.cal.a}` : ""}</span><span class="nav-cal">${v === "liste" ? `<button class="puce-b" id="cal-prec" aria-label="Mois précédent">‹</button><button class="puce-b" id="cal-suiv" aria-label="Mois suivant">›</button>` : ""}<button class="puce-b" id="cal-auj">Aujourd'hui</button></span></div>
+    ${v !== "mois" ? "" : `<div class="grille jours-sem">${["L", "M", "M", "J", "V", "S", "D"].map((x) => `<span class="e">${x}</span>`).join("")}</div>`}</div>`;
+  if (v === "liste") return calListe(info);
   UI.calPlage = { de: -6, a: 6 };   // mois (ou années) autour de UI.cal
   $("#ecran").innerHTML = `<div id="cal-liste" class="cal-liste ${v}">${blocsCal(UI.calPlage.de, UI.calPlage.a, info)}</div>${ficheJourHtml(info)}`;
   $$("[data-vue]").forEach((b) => (b.onclick = () => { UI.vueCal = b.dataset.vue; stock.set(PFX + "vue-cal", UI.vueCal); UI.calAncre = null; rendre(); }));
@@ -625,11 +628,38 @@ function calendrier() {
   queueMicrotask(() => placerCal());   // après rendre() (qui remet le défilement à zéro)
 }
 
+// Liste façon agenda : les jours du mois qui ont un contrat, un repas ou une facture
+function calListe(info) {
+  const { a, m } = UI.cal, mm = cleMois(a, m), auj = AUJ();
+  const jours = {};
+  Object.entries(info).forEach(([k, x]) => { if (k.startsWith(mm)) (jours[k] = jours[k] || { c: [], r: [], f: [] }).c = x.contrats; });
+  vue("repas").filter((r) => (r.date || "").startsWith(mm)).forEach((r) => (jours[r.date] = jours[r.date] || { c: [], r: [], f: [] }).r.push(r));
+  vue("frais").filter((f) => (f.date || "").startsWith(mm)).forEach((f) => (jours[f.date] = jours[f.date] || { c: [], r: [], f: [] }).f.push(f));
+  const REPAS = { petit_dej: "Petit-déjeuner", dejeuner: "Déjeuner", diner: "Dîner" };
+  const h = Object.keys(jours).sort().map((k) => {
+    const x = jours[k], d = new Date(k + "T12:00");
+    return `<div class="ag-d ${k === auj ? "auj" : ""}">${majuscule(JOURS[d.getDay()])} ${d.getDate()} ${MOIS[d.getMonth()]}${k === auj ? " · aujourd'hui" : ""}</div>`
+      + x.c.map((c) => `<button class="ag-r" data-contrat="${esc(c.id)}"><i class="ty ${classeEmp(c.employeur)}"></i><span class="g"><b>${esc(c.employeur || "Contrat")}</b>
+        <span class="doux">${esc([c.lieu, c.intitule].filter(Boolean).join(" · "))}</span></span></button>`).join("")
+      + x.r.map((r) => `<button class="ag-r" data-edit="repas:${esc(r.id)}"><i class="ty"></i><span class="g"><b>${REPAS[r.type_repas] || "Repas"}</b>
+        <span class="doux">${eur(r.montant_paye)}${String(r.ticket) === "0" ? ` · <span class="w">sans ticket</span>` : ""}</span></span></button>`).join("")
+      + x.f.map((f) => `<button class="ag-r" data-edit="frais:${esc(f.id)}"><i class="ty d-facture"></i><span class="g"><b>${esc(f.description || f.fournisseur || "Facture")}</b>
+        <span class="doux">${esc(f.categorie || "")} · ${eur(f.montant)}</span></span></button>`).join("");
+  }).join("");
+  $("#ecran").innerHTML = `<div class="liste-ag">${h || `<div class="vide">Rien ce mois-ci.</div>`}</div>
+    <button class="btn2" data-nouveau="contrats" data-jour="${mm === auj.slice(0, 7) ? auj : mm + "-01"}"><span>+ Nouveau contrat</span><span class="fl">›</span></button>`;
+  $$("[data-vue]").forEach((b) => (b.onclick = () => { UI.vueCal = b.dataset.vue; stock.set(PFX + "vue-cal", UI.vueCal); UI.calAncre = null; rendre(); }));
+  const allerMois = (n) => { UI.cal = moisPlus(UI.cal.a, UI.cal.m, n); rendre(); };
+  $("#cal-prec").onclick = () => allerMois(-1);
+  $("#cal-suiv").onclick = () => allerMois(1);
+  $("#cal-auj").onclick = () => { const d = new Date(); UI.cal = { a: d.getFullYear(), m: d.getMonth() }; rendre(); };
+}
+
 function blocsCal(de, a, info) {
   let h = "";
   for (let i = de; i <= a; i++) {
     if (UI.vueCal === "annee") h += blocAnnee(UI.cal.a + i, info);
-    else { const x = moisPlus(UI.cal.a, UI.cal.m, i); h += grilleMois(x.a, x.m, info, UI.vueCal === "trois" ? "petit" : ""); }
+    else { const x = moisPlus(UI.cal.a, UI.cal.m, i); h += grilleMois(x.a, x.m, info); }
   }
   return h;
 }
@@ -975,6 +1005,17 @@ async function sauverFiche(table, orig, d) {
 }
 const supprimerFiche = (table, orig) => enregistrer(table, "supprimer", orig.id, {}, null);
 
+// Ancien réglage « N allers-retours » -> trajet de chaque jour (même règle que le PC)
+function trajetsDepuisNombre(jours, nb) {
+  const res = {}, n = jours.length;
+  if (nb == null || nb === "" || Number(nb) === n) return res;
+  nb = Math.max(0, Number(nb));
+  if (nb === 1 && n > 1) { jours.forEach((j, i) => (res[j] = i === 0 ? "aller" : i === n - 1 ? "retour" : "rien")); return res; }
+  if (nb > n) { res[jours[0]] = "ar2"; return res; }
+  jours.forEach((j, i) => { if (i >= nb) res[j] = "rien"; });
+  return res;
+}
+
 // Contrat : grille des jours travaillés (avec des trous possibles) et un tarif par groupe de jours, comme sur le PC
 function formContrat(c, jourDefaut) {
   const emps = [...new Set(vue("employeurs").map((e) => e.nom).concat(vue("contrats").map((x) => x.employeur)).filter(Boolean))].sort();
@@ -985,14 +1026,21 @@ function formContrat(c, jourDefaut) {
     sel: new Set(),
   };
   G.prepa = new Set(jsonListe(c?.jours_prepa).filter((j) => G.jours.has(j)));
+  // trajet de chaque jour (comme sur le PC) ; ancien contrat sans ce choix : rien n'est envoyé tant qu'on n'y touche pas
+  let tj0 = null;
+  try { tj0 = c?.trajets_jours ? JSON.parse(c.trajets_jours) : null; } catch (e) { tj0 = null; }
+  // ancien contrat : les boutons partent de l'ancien réglage (nombre d'allers-retours), comme sur le PC
+  G.trajets = tj0 && typeof tj0 === "object" ? { ...tj0 } : trajetsDepuisNombre([...G.jours].sort().filter((j) => !G.prepa.has(j)), c?.nb_allers_retours);
+  G.trajetsTouche = !c || !!tj0;
   G.mois = ([...G.jours].sort()[0] || jourDefaut || AUJ()).slice(0, 7);
   const etat = () => JSON.stringify([[...G.jours].sort(), G.tarifs]);
   const depart = etat();
   const nbx = (v) => nb(v, 2).replace(/,?0+$/, "");
   ouvrirFeuille(c ? "Contrat" : "Nouveau contrat", `
+    <div class="etape"><span>1</span>Qui</div>
     ${champ("employeur", "Employeur", c?.employeur, "text", `list="l-emp" required`)}<datalist id="l-emp">${emps.map((e) => `<option value="${esc(e)}">`).join("")}</datalist>
-    <div class="deux">${champ("metier", "Type", "", "select", opts([["artiste", "Artiste"], ["technicien", "Technicien"]], c?.metier || DATA.params?.metier_defaut))}${champ("intitule", "Intitulé", c?.intitule)}</div>
-    <div class="titre-bloc">Jours travaillés</div>
+    <div class="deux">${champ("metier", "Type", "", "select", opts([["technicien", "Technicien"], ["artiste", "Artiste"]], c?.metier || DATA.params?.metier_defaut || "technicien"))}${champ("intitule", "Intitulé", c?.intitule)}</div>
+    <div class="etape"><span>2</span>Quels jours</div>
     <div class="resume-c" id="gj-resume"></div>
     <div class="entre"><b id="gj-titre"></b><div class="nav-mois"><button type="button" id="gj-prec" aria-label="Mois précédent">‹</button><button type="button" id="gj-suiv" aria-label="Mois suivant">›</button></div></div>
     <div class="grille gj" id="gj-grille"></div>
@@ -1001,23 +1049,27 @@ function formContrat(c, jourDefaut) {
       <div class="entre"><b id="gj-nb"></b><button type="button" class="lien" id="gj-vider">Annuler</button></div>
       <div class="doux" id="gj-quels"></div>
       <div class="trois">${champ("gj_heures", "Heures (total)", "", "number", `data-ignore="1"`)}${champ("gj_cachets", "Cachets (total)", "", "number", `data-ignore="1"`)}${champ("gj_brut", "Brut par jour", "", "number", `data-ignore="1"`)}</div>
-      <div class="deux"><button type="button" class="btn" id="gj-appliquer">Appliquer</button><button type="button" class="btn2 centre" id="gj-prepa">Prépa</button></div>
+      <button type="button" class="btn" id="gj-appliquer">Appliquer</button>
       <button type="button" class="danger" id="gj-retirer">Pas travaillé</button>
     </div>
+    <div class="etape"><span>3</span>Combien</div>
     <div id="gj-tarifs"></div>
     <div class="deux">${champ("nb_cachets", "Cachets", c?.nb_cachets ?? "", "number")}${champ("nb_heures", "Heures", c?.nb_heures ?? "", "number")}</div>
-    <div class="deux">${champ("brut", "Brut", c?.brut ?? "", "number")}${champ("net_imposable", "Net imposable", c?.net_imposable ?? "", "number")}</div>
-    <div class="deux">${champ("net", "Net payé", c?.net ?? "", "number")}${champ("defraiements", "Défraiements", c?.defraiements ?? "", "number")}</div>
-    ${champ("lieu", "Lieu de la presta", c?.lieu)}
-    ${champ("nb_allers_retours", "Allers-retours (vide : un par jour)", c?.nb_allers_retours ?? "", "number")}
-    <div id="bloc-prepa">${champ("adresse_prepa", "Adresse de la prépa", c?.adresse_prepa)}</div>
-    <div class="doux">Les km sont calculés par Régie sur le PC (aucune adresse ne part du téléphone).</div>
-    <div class="titre-bloc">Suivi</div>
+    ${champ("brut", "Brut", c?.brut ?? "", "number")}
+    <div class="etape"><span>4</span>Où</div>
+    ${champ("lieu", "Lieu", c?.lieu)}
+    <div class="titre-bloc">Trajet de chaque jour</div>
+    <div id="tj-liste" class="tj-liste"></div>
+    <div class="doux">Les km sont calculés par Régie sur le serveur.</div>
+    <details class="apres-paie"${c && (Number(c.net_imposable) || Number(c.net) || c.bulletin_ok || c.paye) ? " open" : ""}><summary>Après la paie</summary>
+    <div class="deux">${champ("net_imposable", "Net imposable", c?.net_imposable ?? "", "number")}${champ("net", "Net payé", c?.net ?? "", "number")}</div>
+    ${champ("defraiements", "Défraiements", c?.defraiements ?? "", "number")}
     ${caseC("bulletin_ok", "Bulletin reçu" + (s.bulletin?.auto ? " (document rattaché)" : ""), c?.bulletin_ok || (s.bulletin?.auto ? 1 : 0))}
     ${caseC("aem_ok", "AEM reçue" + (s.aem?.auto ? " (document rattachée)" : ""), c?.aem_ok || (s.aem?.auto ? 1 : 0))}
     ${caseC("paye", "Payé", c?.paye)}
     ${caseC("conges_ok", "Congés Spectacles versés", c?.conges_ok)}
     ${champ("notes", "Notes", c?.notes, "textarea")}
+    </details>
     ${c?.docs?.length ? `<div class="titre-bloc">Documents rattachés</div><div class="doux">${c.docs.length} document(s), aperçu sur le PC.</div>` : ""}`, {
     apres(form) {
       const e = form.elements;
@@ -1066,7 +1118,6 @@ function formContrat(c, jourDefaut) {
           e.gj_heures.value = x && x.heures ? +(x.heures * part).toFixed(2) : "";
           e.gj_cachets.value = x && x.cachets ? +(x.cachets * part).toFixed(2) : "";
           e.gj_brut.value = x && x.brut_jour ? x.brut_jour : "";
-          $("#gj-prepa").textContent = sel.every((j) => G.prepa.has(j)) ? "Pas en prépa" : "Prépa";
         }
         const lignes = G.tarifs.map((x, i) => {
           const n = x.jours.length;
@@ -1093,7 +1144,15 @@ function formContrat(c, jourDefaut) {
           e[k].closest("label").classList.toggle("auto", !!auto);
         });
         resume();
-        $("#bloc-prepa").hidden = !G.prepa.size;
+        trajets();
+      };
+      // un choix par jour travaillé : A/R par défaut
+      const TJ = [["ar", "A/R"], ["ar2", "A/R ×2"], ["aller", "Aller"], ["retour", "Retour"], ["rien", "Rien"]];
+      const trajets = () => {
+        const js = [...G.jours].sort();
+        $("#tj-liste").innerHTML = !js.length ? `<div class="doux">Choisis d'abord les jours.</div>`
+          : js.map((j) => `<div class="tj"><span>${dcourt(j)}</span><div class="seg">${TJ.map(([k, l]) => `<button type="button" data-tj="${esc(j)}" data-t="${k}" class="${(G.trajets[j] || "ar") === k ? "on" : ""}">${l}</button>`).join("")}</div></div>`).join("");
+        $$("#tj-liste [data-tj]").forEach((b) => (b.onclick = () => { G.trajetsTouche = true; G.trajets[b.dataset.tj] = b.dataset.t; trajets(); }));
       };
       const resume = () => {
         const js = [...G.jours].sort(), h = Number(e.nb_heures.value) || 0, ca = Number(e.nb_cachets.value) || 0, b = Number(e.brut.value) || 0;
@@ -1122,12 +1181,6 @@ function formContrat(c, jourDefaut) {
       };
       $("#gj-appliquer").onclick = appliquer;
       [e.gj_heures, e.gj_cachets, e.gj_brut].forEach((el) => (el.onkeydown = (ev) => { if (ev.key === "Enter") { ev.preventDefault(); appliquer(); } }));
-      $("#gj-prepa").onclick = () => {
-        const sel = [...G.sel], tous = sel.every((j) => G.prepa.has(j));
-        sel.forEach((j) => { G.jours.add(j); tous ? G.prepa.delete(j) : G.prepa.add(j); });
-        G.sel.clear();
-        dessiner();
-      };
       $("#gj-retirer").onclick = () => { enlever([...G.sel], true); G.sel.clear(); dessiner(); };
       ["nb_heures", "nb_cachets", "brut"].forEach((k) => (e[k].oninput = resume));
       dessiner();
@@ -1135,7 +1188,7 @@ function formContrat(c, jourDefaut) {
     surEnregistrer(form) {
       const js = [...G.jours].sort();
       if (!js.length) { toast("Choisis au moins un jour"); return false; }
-      const d = lireForm(form, ["nb_cachets", "nb_heures", "brut", "net_imposable", "net", "defraiements", "nb_allers_retours"], ["bulletin_ok", "aem_ok", "paye", "conges_ok"]);
+      const d = lireForm(form, ["nb_cachets", "nb_heures", "brut", "net_imposable", "net", "defraiements"], ["bulletin_ok", "aem_ok", "paye", "conges_ok"]);
       ["nb_cachets", "nb_heures", "brut", "net_imposable", "net", "defraiements"].forEach((k) => (d[k] = d[k] ?? 0));
       if (s.bulletin?.auto && !c?.bulletin_ok) d.bulletin_ok = c?.bulletin_ok ?? 0;   // la case cochée par le document n'est pas une saisie
       if (s.aem?.auto && !c?.aem_ok) d.aem_ok = c?.aem_ok ?? 0;
@@ -1146,8 +1199,13 @@ function formContrat(c, jourDefaut) {
         d.date_fin = js[js.length - 1];
         d.annee = Number(js[0].slice(0, 4));
       }
-      const prepa = JSON.stringify(js.filter((j) => G.prepa.has(j)));
-      d.jours_prepa = c && prepa === JSON.stringify(jsonListe(c.jours_prepa)) ? c.jours_prepa : prepa;
+      if (G.trajetsTouche) {
+        d.trajets_jours = JSON.stringify(Object.fromEntries(js.map((j) => [j, G.trajets[j] || "ar"])));
+      } else if (c && etat() !== depart) {
+        // ancien contrat dont les jours changent : la prépa des jours retirés disparaît
+        const prepa = JSON.stringify(js.filter((j) => G.prepa.has(j)));
+        if (prepa !== JSON.stringify(jsonListe(c.jours_prepa))) d.jours_prepa = prepa;
+      }
       if (!c) d.document_ids = "[]";
       return sauverFiche("contrats", c, d);
     },
@@ -1196,12 +1254,27 @@ function formTrajet(t, jour) {
 function formRepas(r, jour) {
   const emps = [...new Set(vue("employeurs").map((e) => e.nom).filter(Boolean))].sort();
   ouvrirFeuille(r ? "Repas" : "Nouveau repas", `
-    <div class="deux">${champ("date", "Date", r?.date || jour || AUJ(), "date", "required")}${champ("montant_paye", "Payé", r?.montant_paye ?? "", "number", "required")}</div>
+    <div class="deux">${champ("date", "Date", r?.date || jour || AUJ(), "date", "required")}${champ("type_repas", "Repas", "", "select", opts([["petit_dej", "Petit-déjeuner"], ["dejeuner", "Déjeuner"], ["diner", "Dîner"]], r?.type_repas || "dejeuner"))}</div>
+    ${champ("montant_paye", "Prix payé (TTC)", r?.montant_paye ?? "", "number", "required")}
     ${champ("employeur", "Employeur", r?.employeur, "text", `list="l-emp2"`)}<datalist id="l-emp2">${emps.map((e) => `<option value="${esc(e)}">`).join("")}</datalist>
-    ${champ("lieu", "Lieu", r?.lieu)}
-    <div class="doux">Le remboursement de l'employeur suit la règle enregistrée sur le PC.</div>`, {
+    <div class="doux" id="regle-repas"></div>
+    ${caseC("ticket", "J'ai le ticket", r ? (String(r.ticket) === "0" ? 0 : 1) : 1)}
+    <div class="doux">Sans ticket : forfait de 5,45 € par repas.</div>
+    ${r ? "" : `<button type="button" class="btn2" data-photo><span>Envoyer aussi la photo du ticket</span><span class="fl">›</span></button><div class="doux">La photo est rangée dans Documents par Régie.</div>`}
+    ${champ("lieu", "Lieu", r?.lieu)}`, {
+    apres(form) {
+      const MODES = { aucun: "rien", plafond: "remboursé sur ticket, max", panier: "panier fixe", exonere: "défraiement" };
+      const maj = () => {
+        const e = vue("employeurs").find((x) => (x.nom || "").toLowerCase() === form.elements.employeur.value.trim().toLowerCase());
+        const rg = e?.regle_repas;
+        $("#regle-repas").textContent = rg && rg.mode ? `Fiche employeur : ${MODES[rg.mode] || rg.mode}${rg.montant && rg.mode !== "aucun" ? " " + eur(rg.montant) : ""}` : "";
+      };
+      form.elements.employeur.oninput = maj;
+      maj();
+      lier();
+    },
     surEnregistrer(form) {
-      const d = lireForm(form, ["montant_paye"]);
+      const d = lireForm(form, ["montant_paye"], ["ticket"]);
       d.annee = Number(d.date.slice(0, 4));
       return sauverFiche("repas", r, d);
     },

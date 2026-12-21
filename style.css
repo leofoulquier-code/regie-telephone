@@ -286,3 +286,23 @@ body { font-variant-numeric: tabular-nums; }
 #ecran > * { flex-shrink: 0; }
 .tuile .jauge { display: block; }
 .rangee { scroll-padding-left: 16px; }
+.logo-mot { font-size: 2.6rem; font-weight: 700; letter-spacing: -.02em; }
+.logo-mot b { color: var(--accent); font-weight: 700; }
+/* morceau 6b : calendrier Liste, contrat en 4 étapes, trajet de chaque jour */
+.nav-cal { display: flex; gap: 6px; }
+.liste-ag { display: flex; flex-direction: column; }
+.ag-d { font-size: .8rem; color: var(--doux); padding: 14px 0 6px; border-bottom: 1px solid var(--ligne); }
+.ag-d.auj { color: var(--accent); }
+.ag-r { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-bottom: 1px solid var(--ligne); text-align: left; width: 100%; }
+.ag-r .ty { margin-top: 5px; }
+.ag-r .g { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.ag-r .g b { font-weight: 600; }
+.etape { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 1rem; margin: 14px 0 2px; padding-top: 10px; border-top: 1px solid var(--ligne); }
+.etape span { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); color: var(--sur-accent); display: grid; place-items: center; font-size: .8rem; }
+.tj-liste { display: flex; flex-direction: column; gap: 6px; }
+.tj { display: flex; align-items: center; gap: 8px; }
+.tj > span { width: 44px; flex: none; color: var(--doux); font-size: .85rem; }
+.tj .seg { flex: 1; }
+.tj .seg button { font-size: .72rem; padding: 6px 0; }
+.apres-paie { margin-top: 12px; border-top: 1px solid var(--ligne); padding-top: 8px; }
+.apres-paie summary { cursor: pointer; font-weight: 600; padding: 6px 0; }

@@ -852,43 +852,46 @@ function kmRetenu(t) {
 }
 
 function frais() {
-  const a = UI.annee, s = DATA.synthese?.[a];
-  haut("Frais réels", s ? `Total ${a} : ${eur0(s.total_frais_reels)}` : `${a}`,
-    `<div class="nav-mois"><button id="a-prec" aria-label="Année précédente">‹</button><button id="a-suiv" aria-label="Année suivante">›</button></div>`);
-  const seg = [["factures", "Factures"], ["km", "Km"], ["repas", "Repas"], ["fixes", "Fixes"]];
-  const deA = (d) => String(d || "").startsWith(String(a));
-  let corps = "";
-  if (UI.seg === "factures") {
-    const l = vue("frais").filter((f) => deA(f.date) || (!f.date && Number(f.annee) === a)).sort((x, y) => (y.date || "").localeCompare(x.date || ""));
-    corps = `<div class="carte"><h3>Factures · ${eur0(l.reduce((t, f) => t + Number(f.montant || 0) * (Number(f.part_pro ?? 100) / 100), 0))}</h3>
-      ${l.length ? l.map((f) => `<button class="ligne" data-edit="frais:${esc(f.id)}"><span class="g"><b>${esc(f.description || f.fournisseur || "Facture")}</b>
-        <span class="doux">${esc(f.categorie || "")} · ${dcourt(f.date)}</span></span><span class="d"><b>${eur(f.montant)}</b>
-        ${f._attente ? `<br><span class="puce ne">En attente</span>` : !f.document_id ? `<br><span class="puce al">Sans pièce</span>` : ""}</span></button>`).join("") : `<div class="vide">Aucune facture.</div>`}</div>
-      <button class="btn" data-nouveau="frais">+ Nouvelle facture</button>`;
-  } else if (UI.seg === "km") {
-    const l = vue("trajets").filter((t) => deA(t.date)).sort((x, y) => (y.date || "").localeCompare(x.date || ""));
-    corps = `<div class="carte"><h3>Trajets · ${nb(l.reduce((t, x) => t + kmRetenu(x), 0))} km${s ? " · " + eur0(s.km?.montant) : ""}</h3>
-      ${l.length ? l.slice(0, 150).map((t) => `<button class="ligne" data-edit="trajets:${esc(t.id)}"><span class="g"><b>${esc(t.arrivee || "Trajet")}</b>
-        <span class="doux">${dcourt(t.date)} · ${esc(t.motif || "")}</span></span><span class="d"><b>${t._attente && !Number(t.km_aller) ? "calcul sur le PC" : nb(kmRetenu(t)) + " km"}</b></span></button>`).join("") : `<div class="vide">Aucun trajet.</div>`}
-      ${s?.km?.formule ? `<div class="doux">${esc(s.km.formule)}</div>` : ""}</div>
-      <button class="btn" data-nouveau="trajets">+ Nouveau trajet</button>`;
-  } else if (UI.seg === "repas") {
-    const l = vue("repas").filter((r) => deA(r.date)).sort((x, y) => (y.date || "").localeCompare(x.date || ""));
-    corps = `<div class="carte"><h3>Repas · ${l.length}${s ? " · " + eur0(s.repas?.deductible) + " déductibles" : ""}</h3>
-      ${l.length ? l.map((r) => `<button class="ligne" data-edit="repas:${esc(r.id)}"><span class="g"><b>${esc(r.employeur || r.lieu || "Repas")}</b>
-        <span class="doux">${dcourt(r.date)}${r.lieu ? " · " + esc(r.lieu) : ""}</span></span><span class="d"><b>${eur(r.montant_paye)}</b></span></button>`).join("") : `<div class="vide">Aucun repas.</div>`}</div>
-      <button class="btn" data-nouveau="repas">+ Nouveau repas</button>`;
-  } else {
-    const l = vue("frais_fixes").filter((x) => !x.annee || Number(x.annee) === a);
-    corps = `<div class="carte"><h3>Frais fixes</h3>
-      ${l.length ? l.map((x) => `<button class="ligne" data-edit="frais_fixes:${esc(x.id)}"><span class="g"><b>${esc(x.libelle || x.nature || "Frais fixe")}</b>
-        <span class="doux">${x.periodicite === "an" ? "par an" : "par mois"} · ${nb(x.part_pro)} % pro</span></span><span class="d"><b>${eur(x.montant)}</b></span></button>`).join("") : `<div class="vide">Aucun frais fixe.</div>`}</div>
-      <button class="btn" data-nouveau="frais_fixes">+ Nouveau frais fixe</button>`;
-  }
-  $("#ecran").innerHTML = `<div class="seg">${seg.map(([k, l]) => `<button data-seg="${k}" class="${UI.seg === k ? "on" : ""}">${l}</button>`).join("")}</div>${corps}<div class="sync">${pied()}</div>`;
-  $$("[data-seg]").forEach((b) => (b.onclick = () => { UI.seg = b.dataset.seg; rendre(); }));
-  $("#a-prec").onclick = () => { UI.annee--; rendre(); };
-  $("#a-suiv").onclick = () => { UI.annee++; rendre(); };
+  const a = UI.annee, s = DATA.synthese?.[a], d = s?.declaration || {};
+  haut(`Frais <span class="doux">${a}</span>`, "", navAnnee());
+  const deA = (x) => String(x || "").startsWith(String(a));
+  const fm = a === DATA.annee ? DATA.frais_mois : null;
+  const parMois = {};
+  // mois AAAA-MM, sinon « sans date » (AAAA-00)
+  const mois = (dt) => (/^\d{4}-(0[1-9]|1[0-2])/.test(dt || "") ? dt.slice(0, 7) : `${a}-00`);
+  const ajout = (m, cle, html) => { ((parMois[m] = parMois[m] || { km: [], repas: [], factures: [] })[cle]).push(html); };
+  vue("trajets").filter((t) => deA(t.date)).sort((x, y) => (y.date || "").localeCompare(x.date || "")).forEach((t) =>
+    ajout(mois(t.date), "km", tuile({ attrs: `data-edit="trajets:${esc(t.id)}"`, haut: dcourt(t.date), titre: esc(t.arrivee || t.motif || "Trajet"),
+      cls: t._attente && !Number(t.km_aller) ? "warn" : "", m: t._attente && !Number(t.km_aller) ? "km à calculer" : nb(kmRetenu(t)) + " km" })));
+  const REPAS = { petit_dej: "Petit-déjeuner", dejeuner: "Déjeuner", diner: "Dîner" };
+  vue("repas").filter((r) => deA(r.date)).sort((x, y) => (y.date || "").localeCompare(x.date || "")).forEach((r) =>
+    ajout(mois(r.date), "repas", tuile({ attrs: `data-edit="repas:${esc(r.id)}"`, cls: String(r.ticket) === "0" ? "warn" : "", haut: dcourt(r.date),
+      titre: REPAS[r.type_repas] || "Repas", sous: String(r.ticket) === "0" ? '<span class="w">sans ticket</span>' : esc(r.employeur || ""), m: eur(r.montant_paye) })));
+  vue("frais").filter((f) => deA(f.date) || (!f.date && Number(f.annee) === a)).sort((x, y) => (y.date || "").localeCompare(x.date || "")).forEach((f) =>
+    ajout(mois(f.date), "factures", tuile({ attrs: `data-edit="frais:${esc(f.id)}"`, cls: !f.document_id && !f._attente ? "warn" : "", haut: esc(f.categorie || "Facture"),
+      titre: esc(f.description || f.fournisseur || "Facture"), sous: f._attente ? "en attente" : !f.document_id ? '<span class="w">sans pièce</span>' : "", m: eur(f.montant) })));
+  const totalMois = (m) => { const x = fm?.mois?.find((y) => Number(y.mois) === Number(m.slice(5, 7))); return x && x.total ? x.total : null; };
+  const fixes = vue("frais_fixes").filter((x) => !x.annee || Number(x.annee) === a);
+  const ms = Object.keys(parMois).sort().reverse();
+  const reels = d.conseil === "frais_reels";
+  $("#ecran").innerHTML = `
+    <div><small class="doux">Frais réels ${a}</small><div class="tres-gros">${s ? eur0(s.total_frais_reels ?? d.case_1AK) : "–"}</div>
+      ${s ? `<small class="${reels ? "ok-t" : "doux"}">${reels ? `Mieux que le forfait 10 % (${eur0(d.abattement_10)})` : `Forfait 10 % plus avantageux : ${eur0(d.abattement_10)}`}</small>` : ""}</div>
+    <div class="ajouts"><button class="btn-p" data-nouveau="frais">+ Facture</button><button class="btn-p" data-nouveau="repas">+ Repas</button><button class="btn-p" data-nouveau="trajets">+ Trajet</button></div>
+    ${ms.length ? ms.map((m) => {
+      const x = parMois[m], t = m.endsWith("-00") ? null : totalMois(m);
+      return `<div class="mois-t entre"><span>${m.endsWith("-00") ? "Sans date" : majuscule(MOIS[Number(m.slice(5, 7)) - 1])}</span>${t != null ? `<span class="doux">${eur0(t)}</span>` : ""}</div>`
+        + (x.km.length ? rangee("Kilomètres", x.km.length, x.km.join("")) : "")
+        + (x.repas.length ? rangee("Repas", x.repas.length, x.repas.join("")) : "")
+        + (x.factures.length ? rangee("Factures", x.factures.length, x.factures.join("")) : "");
+    }).join("") : `<div class="vide">Aucun frais en ${a}.</div>`}
+    ${fm && Number(fm.achats_total) ? `<div class="mois-t entre"><span>Gros achats</span><span class="doux">${eur0(fm.achats_total)}</span></div><div class="doux">Étalés sur 3 ans, la part de ${a}.</div>` : ""}
+    <div class="mois-t">Frais fixes</div>
+    <div class="liste">${fixes.length ? fixes.map((x) => `<button class="ligne" data-edit="frais_fixes:${esc(x.id)}"><span class="g"><b>${esc(x.libelle || x.nature || "Frais fixe")}</b>
+      <span class="doux">${x.periodicite === "an" ? "par an" : "par mois"} · ${nb(x.part_pro)} % pro</span></span><span class="d"><b>${eur(x.montant)}</b></span></button>`).join("") : `<div class="vide">Aucun frais fixe.</div>`}</div>
+    <button class="btn2" data-nouveau="frais_fixes"><span>+ Nouveau frais fixe</span><span class="fl">›</span></button>
+    <div class="sync">${pied()}</div>`;
+  lierAnnee();
 }
 
 // Déconnexion : le compte, les données, la base et les modifications en attente sont effacés du téléphone

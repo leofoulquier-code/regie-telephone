@@ -306,3 +306,6 @@ body { font-variant-numeric: tabular-nums; }
 .tj .seg button { font-size: .72rem; padding: 6px 0; }
 .apres-paie { margin-top: 12px; border-top: 1px solid var(--ligne); padding-top: 8px; }
 .apres-paie summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.ajouts { display: flex; gap: 8px; }
+.mois-t.entre { display: flex; justify-content: space-between; align-items: baseline; }
+.mois-t .doux { font-weight: 400; font-size: .9rem; }

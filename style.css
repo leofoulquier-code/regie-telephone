@@ -310,12 +310,15 @@ body { font-variant-numeric: tabular-nums; }
 .mois-t.entre { display: flex; justify-content: space-between; align-items: baseline; }
 .mois-t .doux { font-weight: 400; font-size: .9rem; }
 
-/* Cloche de rappels */
+/* Cloche des notifications */
 #haut .haut-d { display: flex; align-items: center; gap: 8px; }
 .cloche { position: relative; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 10px; color: inherit; flex: none; }
 .cloche svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
 .cloche .pastille { position: absolute; top: 0; right: 0; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #ff5d73; color: #fff; font-size: .68rem; font-weight: 700; line-height: 17px; text-align: center; }
-.rappel { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--ligne); }
-.rappel .lien { text-align: left; }
-.rappel.a-date .lien { font-weight: 600; }
+.groupe-n { margin: 14px 0 0; color: var(--doux); font-size: .75rem; }
+.rappel { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--ligne); }
+.rappel .notif { flex: 1; min-width: 0; text-align: left; padding: 12px 0; color: inherit; }
+.rappel .notif b { display: block; font-weight: 600; }
+.rappel .notif small { display: block; color: var(--doux); font-size: .82rem; margin-top: 2px; }
+.rappel .fl { color: var(--doux); font-size: 1.2rem; }
 .btn-fait { flex: none; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--ligne); color: var(--accent); font-weight: 600; }

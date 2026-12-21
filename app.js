@@ -239,19 +239,23 @@ function haut(titre, sous = "", droite = "", retour = "") {
   if (r) r.onclick = () => { UI.page = null; rendre(); };
 }
 
-// Cloche : rappels du PC (restent tant que ce n'est pas fait), moins ceux cochés ici et pas encore envoyés
+// Cloche : notifications du PC (restent tant que ce n'est pas fait), moins ceux cochés ici et pas encore envoyés
 function rappelsVisibles() {
   const faitsIci = new Set(enCours().filter((o) => o.table === "rappels" && o.op === "fait").map((o) => o.id));
   return (DATA?.rappels || []).filter((r) => !r.cle || !faitsIci.has(r.cle));
 }
 function cloche() {
   const n = rappelsVisibles().length;
-  return `<button type="button" class="cloche" data-cloche aria-label="Rappels${n ? ` (${n})` : ""}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg>${n ? `<span class="pastille">${n > 99 ? "99+" : n}</span>` : ""}</button>`;
+  return `<button type="button" class="cloche" data-cloche aria-label="Notifications${n ? ` (${n})` : ""}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg>${n ? `<span class="pastille">${n > 99 ? "99+" : n}</span>` : ""}</button>`;
 }
 function ouvrirRappels() {
   const f = $("#feuille"), liste = rappelsVisibles();
-  f.innerHTML = `<header><span></span><h2>Rappels</h2><button type="button" id="f-annuler">Fermer</button></header>
-    <form autocomplete="off">${liste.length ? `<div class="liste">${liste.map((r) => `<div class="rappel${r.cle ? " a-date" : ""}"><button type="button" class="lien" data-r-aller="${esc(r.aller)}">${esc(r.texte)}</button>${r.cle ? `<button type="button" class="btn-fait" data-r-fait="${esc(r.cle)}">Fait</button>` : ""}</div>`).join("")}</div>` : `<p class="doux">Rien à faire.</p>`}</form>`;
+  const ligne = (r) => `<div class="rappel"><button type="button" class="notif" data-r-aller="${esc(r.aller)}"><b>${esc(r.titre || r.texte)}</b>${r.detail ? `<small>${esc(r.detail)}</small>` : ""}</button>${r.cle ? `<button type="button" class="btn-fait" data-r-fait="${esc(r.cle)}">Fait</button>` : `<span class="fl" aria-hidden="true">›</span>`}</div>`;
+  const datees = liste.filter((r) => r.cle), autres = liste.filter((r) => !r.cle);
+  f.innerHTML = `<header><span></span><h2>Notifications</h2><button type="button" id="f-annuler">Fermer</button></header>
+    <form autocomplete="off">${liste.length
+      ? (datees.length ? `<p class="groupe-n">À faire avant une date</p>${datees.map(ligne).join("")}` : "") + (autres.length ? `<p class="groupe-n">Il manque</p>${autres.map(ligne).join("")}` : "")
+      : `<p class="doux">Rien à faire.</p>`}</form>`;
   f.hidden = false;
   const fermer = () => { f.hidden = true; f.innerHTML = ""; };
   $("#f-annuler").onclick = fermer;
@@ -377,7 +381,7 @@ function accueil() {
       ${tuile({ attrs: 'data-aller="impots"', haut: "Impôt estimé " + DATA.annee, m: k.impot == null ? "–" : eur0(k.impot), sous: k.impotEstime ? '<span class="w">chômage estimé</span>' : "" })}
     </div>
     ${rangee("À venir", null, avenir.length ? avenir.map(({ j, c }) => tuile({ attrs: `data-contrat="${esc(c.id)}"`, haut: `<i class="ty ${classeEmp(c.employeur)}"></i>${esc(majuscule(JOURS[new Date(j + "T12:00").getDay()]).slice(0, 3))} ${Number(j.slice(8))} ${MOIS_C[Number(j.slice(5, 7)) - 1].toLowerCase()}`, titre: esc(c.employeur || "Contrat"), sous: esc(c.lieu || c.poste || "") })).join("") : `<div class="doux">Rien de prévu.</div>`)}
-    ${rappels.length ? rangee("À faire", rappels.length, rappels.map((r) => tuile({ cls: "warn", attrs: `data-aller="${esc(r.aller)}"`, titre: esc(r.texte) })).join("")) : ""}
+    ${rappels.length ? rangee("À faire", rappels.length, rappels.map((r) => tuile({ cls: "warn", attrs: `data-aller="${esc(r.aller)}"`, titre: esc(r.titre || r.texte), sous: esc(r.detail || "") })).join("")) : ""}
     <div class="sync">${pied()}</div>`;
 }
 

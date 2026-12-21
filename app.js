@@ -234,9 +234,38 @@ $("#in-fichier").onchange = (ev) => { deposer([...ev.target.files], false); ev.t
 
 // ------------------------------------------------------------------ rendu
 function haut(titre, sous = "", droite = "", retour = "") {
-  $("#haut").innerHTML = `<div>${retour ? `<button class="lien" data-retour>‹ ${esc(retour)}</button>` : ""}<h1>${titre}</h1>${sous ? `<div class="sous">${sous}</div>` : ""}</div><div>${droite}</div>`;
+  $("#haut").innerHTML = `<div>${retour ? `<button class="lien" data-retour>‹ ${esc(retour)}</button>` : ""}<h1>${titre}</h1>${sous ? `<div class="sous">${sous}</div>` : ""}</div><div class="haut-d">${droite}${cloche()}</div>`;
   const r = $("[data-retour]");
   if (r) r.onclick = () => { UI.page = null; rendre(); };
+}
+
+// Cloche : rappels du PC (restent tant que ce n'est pas fait), moins ceux cochés ici et pas encore envoyés
+function rappelsVisibles() {
+  const faitsIci = new Set(enCours().filter((o) => o.table === "rappels" && o.op === "fait").map((o) => o.id));
+  return (DATA?.rappels || []).filter((r) => !r.cle || !faitsIci.has(r.cle));
+}
+function cloche() {
+  const n = rappelsVisibles().length;
+  return `<button type="button" class="cloche" data-cloche aria-label="Rappels${n ? ` (${n})` : ""}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg>${n ? `<span class="pastille">${n > 99 ? "99+" : n}</span>` : ""}</button>`;
+}
+function ouvrirRappels() {
+  const f = $("#feuille"), liste = rappelsVisibles();
+  f.innerHTML = `<header><span></span><h2>Rappels</h2><button type="button" id="f-annuler">Fermer</button></header>
+    <form autocomplete="off">${liste.length ? `<div class="liste">${liste.map((r) => `<div class="rappel${r.cle ? " a-date" : ""}"><button type="button" class="lien" data-r-aller="${esc(r.aller)}">${esc(r.texte)}</button>${r.cle ? `<button type="button" class="btn-fait" data-r-fait="${esc(r.cle)}">Fait</button>` : ""}</div>`).join("")}</div>` : `<p class="doux">Rien à faire.</p>`}</form>`;
+  f.hidden = false;
+  const fermer = () => { f.hidden = true; f.innerHTML = ""; };
+  $("#f-annuler").onclick = fermer;
+  $$("[data-r-aller]", f).forEach((b) => (b.onclick = () => { fermer(); aller(b.dataset.rAller); }));
+  $$("[data-r-fait]", f).forEach((b) => (b.onclick = async () => {
+    if (DEMO) { toast("Démo : rien n'est envoyé"); return; }
+    b.disabled = true;
+    await enregistrer("rappels", "fait", b.dataset.rFait, {});
+    ouvrirRappels();
+  }));
+}
+function majPastilleIcone() {
+  const n = rappelsVisibles().length;
+  try { if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch (e) { /* pas pris en charge */ }
 }
 
 function etatSynchro() {
@@ -259,6 +288,7 @@ function rendre() {
   if (!({ accueil: 1, calendrier: 1, ajouter: 1, frais: 1, plus: 1 })[UI.tab]) UI.tab = "accueil";
   ({ accueil, calendrier, ajouter, frais, plus })[UI.tab]();
   majBadgeRattacher();
+  majPastilleIcone();
   if (meme) ecran.scrollTop = garde; else ecran.scrollTop = 0;
   lier();
 }
@@ -268,6 +298,7 @@ function lier() {
   $$("[data-photo]").forEach((b) => (b.onclick = () => $("#in-photo").click()));
   $$("[data-fichier]").forEach((b) => (b.onclick = () => $("#in-fichier").click()));
   $$("[data-synchro]").forEach((b) => (b.onclick = () => synchroniser(true)));
+  $$("[data-cloche]").forEach((b) => (b.onclick = ouvrirRappels));
   $$("[data-aller]").forEach((b) => (b.onclick = () => aller(b.dataset.aller)));
   $$("[data-tab-aller]").forEach((b) => (b.onclick = () => { UI.tab = b.dataset.tabAller; UI.page = null; rendre(); }));
   $$("[data-contrat]").forEach((b) => (b.onclick = () => formContrat(fiche("contrats", b.dataset.contrat))));
@@ -334,7 +365,7 @@ function accueil() {
   haut(`${mois} <span class="doux">${k.mm.slice(0, 4)}</span>`, "", etatSynchro());
   const auj = AUJ();
   const avenir = vue("contrats").flatMap((c) => joursDuContrat(c).filter((j) => j >= auj).map((j) => ({ j, c }))).sort((x, y) => x.j.localeCompare(y.j)).slice(0, 12);
-  const rappels = DATA.rappels || [];
+  const rappels = rappelsVisibles();
   $("#ecran").innerHTML = `
     ${DATA._vide ? `<div class="carte"><h3>En attente du PC</h3><div class="doux">Ouvre une fois Régie sur le PC. Ensuite tout marche ici.</div>
       <button class="btn espace-haut" data-photo>Prendre une photo</button></div>` : ""}

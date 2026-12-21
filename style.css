@@ -25,7 +25,7 @@ body { background: var(--fond); color: var(--encre); font: var(--t-texte)/var(--
 button, input, select, textarea { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; }
 #appli { display: flex; flex-direction: column; height: 100dvh; max-width: 640px; margin: 0 auto; }
-#haut { padding: calc(env(safe-area-inset-top) + 10px) 16px 8px; display: flex; justify-content: space-between; align-items: flex-end; gap: var(--esp2); }
+#haut { padding: calc(env(safe-area-inset-top) + var(--esp3)) var(--esp4) var(--esp2); display: flex; justify-content: space-between; align-items: flex-end; gap: var(--esp2); }
 #haut h1 { margin: 0; font-size: var(--t-chiffre); line-height: var(--h-titre); }
 #haut .sous { color: var(--doux); font-size: var(--t-petit); }
 .marque { border-left: 3px solid var(--accent); padding-left: var(--esp2); font-weight: 700; font-size: var(--t-petit); }
@@ -346,3 +346,7 @@ body { font-variant-numeric: tabular-nums; }
 .ligne > .seg { flex: none; min-width: 150px; }
 .ligne > .seg button { padding: var(--esp2) var(--esp3); }
 a.btn2 { color: var(--encre); text-decoration: none; }
+
+/* Règle : marges des paragraphes et des cases à cocher sur l'échelle */
+p { margin-block: var(--esp3); }
+input[type=checkbox], input[type=radio] { margin: 0; }

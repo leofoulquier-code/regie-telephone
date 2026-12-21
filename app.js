@@ -183,7 +183,7 @@ async function synchroniser(manuel) {
     DEPOTS.forEach((d) => { if (d.etat === "attente" && !boite.has(d.nom)) d.etat = "range"; });
     EN_LIGNE = true;
     sauver();
-    if (manuel) toast(txt ? "À jour" : "Pas encore de données : ouvre Régie sur le PC");
+    if (manuel) toast(txt ? "À jour" : "Pas encore de données : ouvre Regie sur le PC");
   } catch (e) {
     EN_LIGNE = false;
     if (manuel || e.statut === 401) toast(e.message || "Pas de réseau");
@@ -221,7 +221,7 @@ async function deposer(fichiers, photo) {
     try {
       await DRIVE.ecrire("À déposer/" + nom, blob, (p) => { const b = $(`[data-depot="${CSS.escape(nom)}"] .progres i`); if (b) b.style.width = Math.round(p * 100) + "%"; });
       d.etat = "attente";
-      toast("Envoyé : Régie le rangera");
+      toast("Envoyé : Regie le rangera");
     } catch (e) {
       d.etat = "erreur";
       toast(e.message || "Envoi impossible");
@@ -332,8 +332,8 @@ function accueilConnexion() {
   $("#haut").innerHTML = "";
   const pret = DRIVE.pret();
   $("#ecran").innerHTML = `<div class="bienvenue"><h1 class="sans-marge logo-mot">Re<b>gie</b></h1>
-    ${pret ? `<p class="doux">Connecte ton compte Microsoft. Régie n'aura accès qu'à un seul dossier de ton OneDrive : Applications / Régie.</p>
-      <p class="doux">Microsoft doit te demander seulement « accès aux fichiers de l'application ». S'il demande plus (tous tes fichiers, tes mails…), refuse : ce n'est pas Régie.</p>
+    ${pret ? `<p class="doux">Connecte ton compte Microsoft. Regie n'aura accès qu'à un seul dossier de ton OneDrive : Applications / Régie.</p>
+      <p class="doux">Microsoft doit te demander seulement « accès aux fichiers de l'application ». S'il demande plus (tous tes fichiers, tes mails…), refuse : ce n'est pas Regie.</p>
       <button class="btn" id="btn-connexion">Se connecter avec Microsoft</button>`
       : `<p class="doux">Page pas encore reliée à Microsoft (identifiant manquant dans config.js).</p>`}
     <a class="lien" href="?demo">Essayer avec des données inventées</a></div>`;
@@ -378,7 +378,7 @@ function accueil() {
   const avenir = vue("contrats").flatMap((c) => joursDuContrat(c).filter((j) => j >= auj).map((j) => ({ j, c }))).sort((x, y) => x.j.localeCompare(y.j)).slice(0, 12);
   const rappels = rappelsVisibles();
   $("#ecran").innerHTML = `
-    ${DATA._vide ? `<div class="carte"><h3>En attente du PC</h3><div class="doux">Ouvre une fois Régie sur le PC. Ensuite tout marche ici.</div>
+    ${DATA._vide ? `<div class="carte"><h3>En attente du PC</h3><div class="doux">Ouvre une fois Regie sur le PC. Ensuite tout marche ici.</div>
       <button class="btn espace-haut" data-photo>Prendre une photo</button></div>` : ""}
     <div><small class="doux">Net ${k.estime ? "estimé " : ""}du mois</small><div class="tres-gros">${k.net == null ? "–" : eur0(k.net)}</div></div>
     <div class="tuiles2">
@@ -873,7 +873,7 @@ function ligneContrat(c, jour) {
 
 // ------------------------------------------------------------------ Ajouter
 function ajouter() {
-  haut("Ajouter", "Rangé tout seul par Régie", etatSynchro());
+  haut("Ajouter", "Rangé tout seul par Regie", etatSynchro());
   const recents = DEPOTS.filter((d) => Date.now() - new Date(d.date).getTime() < 7 * 864e5).slice(-8).reverse();
   const ETAT = { envoi: ["ne", "Envoi…"], attente: ["ne", "En attente du PC"], range: ["ok", "Rangé"], erreur: ["al", "Pas envoyé"] };
   $("#ecran").innerHTML = `
@@ -958,9 +958,9 @@ function ecranCode(mode) {
     $("#haut").innerHTML = "";
     let premier = null;
     const dessiner = (msg = "") => {
-      const titre = mode === "ouvrir" ? "Code de Régie" : premier ? "Retape le code" : "Choisis un code à 6 chiffres";
+      const titre = mode === "ouvrir" ? "Code de Regie" : premier ? "Retape le code" : "Choisis un code à 6 chiffres";
       $("#ecran").innerHTML = `<div class="bienvenue"><img src="icone-180.png" alt=""><h1 class="sans-marge">${titre}</h1>
-        ${mode === "creer" && !premier ? `<p class="doux">Il protège tout ce que Régie garde sur ce téléphone. Après 5 erreurs, tout est effacé du téléphone (rien n'est perdu sur le drive).</p>` : ""}
+        ${mode === "creer" && !premier ? `<p class="doux">Il protège tout ce que Regie garde sur ce téléphone. Après 5 erreurs, tout est effacé du téléphone (rien n'est perdu sur le drive).</p>` : ""}
         <form id="f-code" autocomplete="off"><input id="in-code" class="code" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required></form>
         <p class="doux" id="msg-code">${esc(msg)}</p>
         <button class="btn" id="btn-code">${mode === "ouvrir" ? "Déverrouiller" : "Valider"}</button>
@@ -1105,7 +1105,7 @@ function formContrat(c, jourDefaut) {
     ${champ("lieu", "Lieu", c?.lieu)}
     <div class="titre-bloc">Trajet de chaque jour</div>
     <div id="tj-liste" class="tj-liste"></div>
-    <div class="doux">Les km sont calculés par Régie sur le serveur.</div>
+    <div class="doux">Les km sont calculés par Regie sur le serveur.</div>
     <details class="apres-paie"${c && (Number(c.net_imposable) || Number(c.net) || c.bulletin_ok || c.paye) ? " open" : ""}><summary>Après la paie</summary>
     <div class="deux">${champ("net_imposable", "Net imposable", c?.net_imposable ?? "", "number")}${champ("net", "Net payé", c?.net ?? "", "number")}</div>
     ${champ("defraiements", "Défraiements", c?.defraiements ?? "", "number")}
@@ -1266,7 +1266,7 @@ function formFacture(f) {
     ${champ("description", "Quoi", f?.description)}
     ${champ("categorie", "Catégorie", "", "select", opts(cats.map((c) => [c, c]), f?.categorie || cats[0]))}
     <div class="deux">${champ("part_pro", "Part pro (%)", f?.part_pro ?? 100, "number")}${champ("amorti_annees", "Amortir", "", "select", opts([[0, "Non"], [3, "Sur 3 ans"]], f?.amorti_annees || 0))}</div>
-    <div class="doux">Le justificatif : prends-le en photo depuis Ajouter, Régie le rattachera.</div>`, {
+    <div class="doux">Le justificatif : prends-le en photo depuis Ajouter, Regie le rattachera.</div>`, {
     surEnregistrer(form) {
       const d = lireForm(form, ["montant", "part_pro", "amorti_annees"]);
       d.annee = Number(d.date.slice(0, 4));
@@ -1305,7 +1305,7 @@ function formRepas(r, jour) {
     <div class="doux" id="regle-repas"></div>
     ${caseC("ticket", "J'ai le ticket", r ? (String(r.ticket) === "0" ? 0 : 1) : 1)}
     <div class="doux">Sans ticket : forfait de 5,45 € par repas.</div>
-    ${r ? "" : `<button type="button" class="btn2" data-photo><span>Envoyer aussi la photo du ticket</span><span class="fl">›</span></button><div class="doux">La photo est rangée dans Documents par Régie.</div>`}
+    ${r ? "" : `<button type="button" class="btn2" data-photo><span>Envoyer aussi la photo du ticket</span><span class="fl">›</span></button><div class="doux">La photo est rangée dans Documents par Regie.</div>`}
     ${champ("lieu", "Lieu", r?.lieu)}`, {
     apres(form) {
       const MODES = { aucun: "rien", plafond: "remboursé sur ticket, max", panier: "panier fixe", exonere: "défraiement" };

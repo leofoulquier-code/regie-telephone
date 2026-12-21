@@ -334,3 +334,8 @@ body { font-variant-numeric: tabular-nums; }
 .photo { border-style: solid; border-width: 1px; border-radius: 10px; }
 .cloche .pastille { background: var(--alerte); color: var(--fond); }
 #tabs .badge { background: var(--alerte); color: var(--fond); }
+
+/* Passe de mise en page 21/12 */
+.ligne > .seg { flex: none; min-width: 150px; }
+.ligne > .seg button { padding: 7px 12px; }
+a.btn2 { color: var(--encre); text-decoration: none; }

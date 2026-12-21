@@ -1,7 +1,7 @@
 // Garde la page en cache pour qu'elle s'ouvre sans réseau. Les données passent par le drive, jamais par ce cache.
-const CACHE = "regie-tel-3";
+const CACHE = "regie-tel-5";
 const CACHE_MOTEUR = "regie-tel-moteur";   // moteur de calcul : gros fichiers, gardés tant qu'ils ne changent pas
-const FICHIERS = ["./", "index.html", "style.css", "app.js", "coffre.js", "drive.js", "calcul.js", "calcul-worker.js", "config.js",
+const FICHIERS = ["./", "index.html", "style.css", "app.js", "coffre.js", "drive.js", "calcul.js", "calculette.js", "calcul-worker.js", "config.js",
   "manifest.webmanifest", "icone-180.png", "icone-512.png"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FICHIERS)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys()

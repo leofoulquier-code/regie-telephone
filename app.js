@@ -279,6 +279,13 @@ function etatSynchro() {
   return `<span class="puce ok">À jour</span>`;
 }
 
+// couleur choisie dans la fiche employeur (sur le PC) : posée après l'affichage, sans style écrit dans le HTML
+function couleursEmp() {
+  const choix = new Map(vue("employeurs").filter((e) => e.couleur).map((e) => [e.nom, e.couleur]));
+  if (!choix.size) return;
+  $$("#ecran [data-emp]").forEach((i) => { const c = choix.get(i.dataset.emp); if (c) i.style.background = c; });
+}
+new MutationObserver(couleursEmp).observe(document.getElementById("ecran") || document.body, { childList: true, subtree: true });
 function rendre() {
   document.documentElement.dataset.theme = stock.get(PFX + "theme") || "sombre";
   $$("#tabs button").forEach((b) => b.classList.toggle("actif", b.dataset.tab === UI.tab));
@@ -380,7 +387,7 @@ function accueil() {
       ${tuile({ attrs: 'data-tab-aller="frais"', haut: "Frais réels " + DATA.annee, m: eur0(k.frais), sous: k.dix ? "10 % : " + eur0(k.dix) : "" })}
       ${tuile({ attrs: 'data-aller="impots"', haut: "Impôt estimé " + DATA.annee, m: k.impot == null ? "–" : eur0(k.impot), sous: k.impotEstime ? '<span class="w">chômage estimé</span>' : "" })}
     </div>
-    ${rangee("À venir", null, avenir.length ? avenir.map(({ j, c }) => tuile({ attrs: `data-contrat="${esc(c.id)}"`, haut: `<i class="ty ${classeEmp(c.employeur)}"></i>${esc(majuscule(JOURS[new Date(j + "T12:00").getDay()]).slice(0, 3))} ${Number(j.slice(8))} ${MOIS_C[Number(j.slice(5, 7)) - 1].toLowerCase()}`, titre: esc(c.employeur || "Contrat"), sous: esc(c.lieu || c.poste || "") })).join("") : `<div class="doux">Rien de prévu.</div>`)}
+    ${rangee("À venir", null, avenir.length ? avenir.map(({ j, c }) => tuile({ attrs: `data-contrat="${esc(c.id)}"`, haut: `<i class="ty ${classeEmp(c.employeur)}" data-emp="${esc(c.employeur || "")}"></i>${esc(majuscule(JOURS[new Date(j + "T12:00").getDay()]).slice(0, 3))} ${Number(j.slice(8))} ${MOIS_C[Number(j.slice(5, 7)) - 1].toLowerCase()}`, titre: esc(c.employeur || "Contrat"), sous: esc(c.lieu || c.poste || "") })).join("") : `<div class="doux">Rien de prévu.</div>`)}
     ${rappels.length ? rangee("À faire", rappels.length, rappels.map((r) => tuile({ cls: "warn", attrs: `data-aller="${esc(r.aller)}"`, titre: esc(r.titre || r.texte), sous: esc(r.detail || "") })).join("")) : ""}
     <div class="sync">${pied()}</div>`;
 }
@@ -521,7 +528,7 @@ const PAGE = {
     haut("Employeurs", "", `<button class="btn-p" data-nouveau="employeurs">+ Nouveau</button>`, "Plus");
     const MODES = { aucun: "rien", plafond: "remboursé sur ticket, max", panier: "panier fixe", exonere: "défraiement" };
     const l = vue("employeurs").sort((a, b) => String(a.nom || "").localeCompare(String(b.nom || ""), "fr"));
-    $("#ecran").innerHTML = `<div class="liste">${l.length ? l.map((e) => { const r = e.regle_repas; return `<button class="ligne" data-edit="employeurs:${esc(e.id)}"><span class="g"><b><i class="ty ${classeEmp(e.nom)}"></i>${esc(e.nom)}</b>
+    $("#ecran").innerHTML = `<div class="liste">${l.length ? l.map((e) => { const r = e.regle_repas; return `<button class="ligne" data-edit="employeurs:${esc(e.id)}"><span class="g"><b><i class="ty ${classeEmp(e.nom)}" data-emp="${esc(e.nom || "")}"></i>${esc(e.nom)}</b>
       <span class="doux">${r && r.mode ? `Repas : ${MODES[r.mode] || esc(r.mode)}${r.montant && r.mode !== "aucun" ? " " + eur(r.montant) : ""}` : e.annee ? `${e.annee.contrats} contrat${e.annee.contrats > 1 ? "s" : ""} en ${DATA.annee} · ${eur0(e.annee.brut)}` : esc(e.adresse || "")}</span></span>
       <span class="crayon" aria-label="Modifier"></span></button>`; }).join("") : `<div class="vide">Aucun employeur.</div>`}</div>`;
   },
@@ -674,7 +681,7 @@ function calListe(info) {
   const h = Object.keys(jours).sort().map((k) => {
     const x = jours[k], d = new Date(k + "T12:00");
     return `<div class="ag-d ${k === auj ? "auj" : ""}">${majuscule(JOURS[d.getDay()])} ${d.getDate()} ${MOIS[d.getMonth()]}${k === auj ? " · aujourd'hui" : ""}</div>`
-      + x.c.map((c) => `<button class="ag-r" data-contrat="${esc(c.id)}"><i class="ty ${classeEmp(c.employeur)}"></i><span class="g"><b>${esc(c.employeur || "Contrat")}</b>
+      + x.c.map((c) => `<button class="ag-r" data-contrat="${esc(c.id)}"><i class="ty ${classeEmp(c.employeur)}" data-emp="${esc(c.employeur || "")}"></i><span class="g"><b>${esc(c.employeur || "Contrat")}</b>
         <span class="doux">${esc([c.lieu, c.intitule].filter(Boolean).join(" · "))}</span></span></button>`).join("")
       + x.r.map((r) => `<button class="ag-r" data-edit="repas:${esc(r.id)}"><i class="ty"></i><span class="g"><b>${REPAS[r.type_repas] || "Repas"}</b>
         <span class="doux">${eur(r.montant_paye)}${String(r.ticket) === "0" ? ` · <span class="w">sans ticket</span>` : ""}</span></span></button>`).join("")

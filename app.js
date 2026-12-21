@@ -376,7 +376,7 @@ function accueil() {
     <div><small class="doux">Net ${k.estime ? "estimé " : ""}du mois</small><div class="tres-gros">${k.net == null ? "–" : eur0(k.net)}</div></div>
     <div class="tuiles2">
       ${tuile({ attrs: 'data-tab-aller="calendrier"', haut: "Heures ce mois", m: nb(k.heures, 1).replace(",0", "") + " h" })}
-      ${tuile({ attrs: 'data-aller="chomage"', cls: k.ok ? "ok" : "", haut: "Renouvellement", m: k.ok ? "507 h atteintes" : `Il manque ${nb(k.ft.manque ?? 507)} h`, sous: `<span class="jauge"><i data-pct="${Math.round(k.pct)}"></i></span>` })}
+      ${tuile({ attrs: 'data-aller="chomage"', cls: k.ok ? "ok" : "", haut: "Renouvellement", m: `${nb(k.ft.heures || 0, 0)} h / ${k.ft.objectif || 507} h`, sous: `<small>${k.ok ? "objectif atteint" : `il manque ${nb(k.ft.manque ?? 507, 0)} h`}</small><span class="jauge"><i data-pct="${Math.round(k.pct)}"></i></span>` })}
       ${tuile({ attrs: 'data-tab-aller="frais"', haut: "Frais réels " + DATA.annee, m: eur0(k.frais), sous: k.dix ? "10 % : " + eur0(k.dix) : "" })}
       ${tuile({ attrs: 'data-aller="impots"', haut: "Impôt estimé " + DATA.annee, m: k.impot == null ? "–" : eur0(k.impot), sous: k.impotEstime ? '<span class="w">chômage estimé</span>' : "" })}
     </div>
@@ -443,8 +443,8 @@ const PAGE = {
     const estime = mois.filter((m) => m.verse_net == null).reduce((t, m) => t + Number(m.net || 0), 0);
     $("#ecran").innerHTML = `
       <div><small class="doux">Renouvellement${ft.debut ? ` · du ${dfr(ft.debut)} au ${dfr(ft.fin)}` : ""}</small>
-      <div class="tres-gros ${k.ok ? "ok-t" : ""}">${k.ok ? "507 h atteintes" : `Il manque ${nb(ft.manque ?? 507)} h`}</div>
-      <div class="jauge grande"><i data-pct="${Math.round(k.pct)}"></i></div><small class="doux">${nb(ft.heures)} h sur ${ft.objectif || 507} h${ft.anniversaire ? ` · date anniversaire dans ${ft.jours_avant} jours` : ""}</small></div>
+      <div class="tres-gros ${k.ok ? "ok-t" : ""}">${nb(ft.heures || 0, 0)} h / ${ft.objectif || 507} h</div>
+      <div class="jauge grande"><i data-pct="${Math.round(k.pct)}"></i></div><small class="doux">${k.ok ? "objectif atteint" : `il manque ${nb(ft.manque ?? 507, 0)} h`}${ft.anniversaire ? ` · date anniversaire dans ${ft.jours_avant} jours` : ""}</small></div>
       <div class="tuiles2">
         ${tuile({ haut: "Versé " + DATA.annee, m: eur0(verse) })}
         ${tuile({ cls: estime ? "warn" : "", haut: "Estimé, pas encore versé", m: eur0(estime) })}

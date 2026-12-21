@@ -322,3 +322,15 @@ body { font-variant-numeric: tabular-nums; }
 .rappel .notif small { display: block; color: var(--doux); font-size: .82rem; margin-top: 2px; }
 .rappel .fl { color: var(--doux); font-size: 1.2rem; }
 .btn-fait { flex: none; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--ligne); color: var(--accent); font-weight: 600; }
+
+/* Accord 21/12 (leo) : comme le PC, vert et rouge adoucis, plus de pastilles pleines ni de pilules */
+:root { --ok: #8db89c; --ok-fond: #1a231e; --alerte: #cf8a93; --alerte-fond: #251c1f; }
+:root[data-theme="clair"] { --ok: #2f7a52; --ok-fond: #edf4ef; --alerte: #a9505b; --alerte-fond: #f6eced; }
+.puce { border-radius: 4px; font-weight: 500; background: transparent; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); }
+.puce.ok, .puce.al { background: transparent; }
+.ar-tabs button, .onglets button, .puce-b { border-radius: 6px; }
+.seg-cal, .seg-cal button { border-radius: 6px; }
+.ar-c.ar-ok { border-left: 1px solid var(--ligne); }
+.photo { border-style: solid; border-width: 1px; border-radius: 10px; }
+.cloche .pastille { background: var(--alerte); color: var(--fond); }
+#tabs .badge { background: var(--alerte); color: var(--fond); }

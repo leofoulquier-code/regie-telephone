@@ -1554,12 +1554,12 @@ const chiffresD = (x) => [x.nb_cachets && `${nb(x.nb_cachets)} cachet${x.nb_cach
 const valC = (k, v) => (k === "brut" ? eur0(v) : nb(v) + (k === "nb_heures" ? " h" : ""));
 function rattacher() {
   const r = arDonnees();
-  haut("À rattacher", r.total ? `${r.total} à valider` : "Tout est rangé", etatSynchro());
+  haut("À compléter", r.total ? `${r.total} à valider` : "Tout est rangé", etatSynchro());
   if (!DATA.a_rattacher) { $("#ecran").innerHTML = `<div class="carte vide">Rien reçu du PC pour l'instant.</div>`; return; }
   if (!AR_T.onglet || !r.onglets.some((o) => o.cle === AR_T.onglet && o.nb)) AR_T.onglet = (r.onglets.find((o) => o.nb) || r.onglets[0] || {}).cle;
   const tabs = `<div class="ar-tabs">${r.onglets.filter((o) => o.nb || o.cle === AR_T.onglet).map((o) => `<button class="${o.cle === AR_T.onglet ? "on" : ""}" data-og="${o.cle}">${esc(o.libelle.replace("Congés Spectacles", "Congés"))} ${o.nb}</button>`).join("")}</div>`;
   let corps;
-  if (!r.total) corps = `<div class="carte vide">Rien à rattacher.</div>`;
+  if (!r.total) corps = `<div class="carte vide">Rien à compléter.</div>`;
   else if (AR_T.onglet === "revoir") corps = `<div class="doux">Créés par l'ancien dépôt. Vérifie-les une fois.</div>` + r.revoir.map((c) => `<div class="carte ar-c ar-ok"><span class="puce ne">Contrat</span>
       <b>${esc(c.employeur || "?")}</b><div class="doux">${listeJours(c.jours || [])}${chiffresD(c) ? " · " + chiffresD(c) : ""}</div>
       <div class="ar-bt"><button class="btn" data-revu="${c.id}">C'est bon</button><button class="btn2 centre" data-contrat="${c.id}">Modifier</button></div></div>`).join("");

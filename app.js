@@ -1449,7 +1449,7 @@ function formRepas(r, jour) {
     ${champ("employeur", "Employeur", r?.employeur, "text", `list="l-emp2"`)}<datalist id="l-emp2">${emps.map((e) => `<option value="${esc(e)}">`).join("")}</datalist>
     <div class="doux" id="regle-repas"></div>
     ${caseC("ticket", "J'ai le ticket", r ? (String(r.ticket) === "0" ? 0 : 1) : 1)}
-    <div class="doux">Sans ticket : forfait de 5,45 € par repas.</div>
+    <div class="doux">Sans ticket : seul le forfait (valeur d'un repas pris chez soi, fixée chaque année) est déduit.</div>
     ${r ? "" : `<button type="button" class="btn2" data-photo><span>Envoyer aussi la photo du ticket</span><span class="fl">›</span></button><div class="doux">La photo est rangée dans Documents par Regie.</div>`}
     ${champ("lieu", "Lieu", r?.lieu)}`, {
     apres(form) {

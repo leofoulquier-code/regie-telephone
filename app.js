@@ -1251,9 +1251,9 @@ function formContrat(c, jourDefaut) {
     <div class="titre-bloc">Trajet de chaque jour</div>
     <div id="tj-liste" class="tj-liste"></div>
     <div class="doux">Les km sont calculés par Regie sur le serveur.</div>
-    <details class="apres-paie"${c && (Number(c.net_imposable) || Number(c.net) || c.bulletin_ok || c.paye) ? " open" : ""}><summary>Après la paie</summary>
+    <details class="apres-paie"${c && (Number(c.net_imposable) || Number(c.net) || c.bulletin_ok || c.paye || c.date_paiement || (c.date_debut || "").slice(5, 7) === "12") ? " open" : ""}><summary>Après la paie</summary>
     <div class="deux">${champ("net_imposable", "Net imposable", c?.net_imposable ?? "", "number")}${champ("net", "Net payé", c?.net ?? "", "number")}</div>
-    ${champ("defraiements", "Défraiements", c?.defraiements ?? "", "number")}
+    <div class="deux">${champ("defraiements", "Défraiements", c?.defraiements ?? "", "number")}${champ("date_paiement", "Payé le", c?.date_paiement ?? "", "date")}</div>
     ${caseC("bulletin_ok", "Bulletin reçu" + (s.bulletin?.auto ? " (document rattaché)" : ""), c?.bulletin_ok || (s.bulletin?.auto ? 1 : 0))}
     ${caseC("aem_ok", "AEM reçue" + (s.aem?.auto ? " (document rattachée)" : ""), c?.aem_ok || (s.aem?.auto ? 1 : 0))}
     ${caseC("paye", "Payé", c?.paye)}

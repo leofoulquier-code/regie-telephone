@@ -173,7 +173,9 @@ async function synchroniser(manuel) {
         await Moteur.charger(PFX, octets, neuf.base_sha);   // si le moteur échoue, la page garde l'instantané du PC
       }
     }
-    if (neuf && baseOk) { SNAP = neuf; stock.set(PFX + "donnees", SNAP); }
+    // les données du PC sont toujours prises (avant : si la base du moteur ne suivait pas, la page restait bloquée
+    // sur d'anciennes données sans rien dire) ; seul le moteur de calcul attend sa base
+    if (neuf) { SNAP = neuf; stock.set(PFX + "donnees", SNAP); }
     const genere = baseOk && SNAP?.genere ? new Date(SNAP.genere).getTime() : 0;   // base pas à jour : on garde tout
     const restants = new Set((await DRIVE.lister("envois")).map((f) => f.nom));
     const avant = enCours().length;

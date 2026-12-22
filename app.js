@@ -281,20 +281,43 @@ function etatSynchro() {
   return `<span class="puce ok">À jour</span>`;
 }
 
-// couleur choisie dans la fiche employeur (sur le PC) : posée après l'affichage, sans style écrit dans le HTML
+// Couleur d'un employeur, MÊME règle et même palette que le PC (static/app.js, couleurEmp, COULEURS_EMP) : celle
+// choisie dans sa fiche, sinon sa place dans la liste A→Z de tous les employeurs (fiches + contrats).
+// Palette = classes e0..e9 / ce0..ce9 (style.css, --e0..--e9) ; seule une couleur choisie sur le PC est posée
+// en direct après l'affichage (la règle de sécurité interdit le style écrit dans le HTML).
+const normaliser = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+let TABLE_COULEURS = null;   // remise à zéro à chaque affichage (rendre), modifications en attente comprises
+function tableCouleurs() {
+  if (!TABLE_COULEURS) {
+    const emps = vue("employeurs"), alias = new Map();
+    for (const e of emps) {
+      alias.set(normaliser(e.nom), e);
+      for (const a of String(e.autres_noms || "").split("\n")) if (normaliser(a)) alias.set(normaliser(a), e);
+    }
+    TABLE_COULEURS = { alias, noms: [...new Set(emps.map((e) => normaliser(e.nom)))].sort() };
+  }
+  return TABLE_COULEURS;
+}
+const empreinteNom = (n) => { let h = 0; for (const ch of n) h = (h * 31 + ch.codePointAt(0)) >>> 0; return h; };
+const rangEmp = (nom) => {
+  const t = tableCouleurs(), n = normaliser(nom || "?"), e = t.alias.get(n);
+  return (e ? t.noms.indexOf(normaliser(e.nom)) : empreinteNom(n)) % 10;
+};
+const couleurChoisie = (nom) => tableCouleurs().alias.get(normaliser(nom || "?"))?.couleur || "";
 function couleursEmp() {
-  const choix = new Map(vue("employeurs").filter((e) => e.couleur).map((e) => [e.nom, e.couleur]));
-  if (!choix.size) return;
-  $$("#ecran [data-emp]").forEach((i) => { const c = choix.get(i.dataset.emp); if (c) i.style.background = c; });
-  $$("#ecran [data-empfond]").forEach((i) => { const c = choix.get(i.dataset.empfond); if (c) i.style.setProperty("--ce", c); });
+  $$("#ecran [data-emp]").forEach((i) => { const c = couleurChoisie(i.dataset.emp); if (c) i.style.background = c; });
+  $$("#ecran [data-empfond]").forEach((i) => { const c = couleurChoisie(i.dataset.empfond); if (c) i.style.setProperty("--ce", c); });
 }
 new MutationObserver(couleursEmp).observe(document.getElementById("ecran") || document.body, { childList: true, subtree: true });
 function rendre() {
   document.documentElement.dataset.theme = stock.get(PFX + "theme") || "sombre";
   $$("#tabs button").forEach((b) => b.classList.toggle("actif", b.dataset.tab === UI.tab));
   const ecran = $("#ecran");
+  TABLE_COULEURS = null;
+  ecran.classList.remove("fige");   // la fiche du jour la remet si elle est encore ouverte après l'affichage
   const garde = ecran.scrollTop, meme = rendre.dernier === UI.tab + UI.page;
   rendre.dernier = UI.tab + UI.page;
+  rendre.meme = meme;   // même écran redessiné (synchro) : les écrans gardent leur saisie en cours
   if (!DRIVE.pret() || !DRIVE.connecte()) { $("#tabs").hidden = true; return accueilConnexion(); }
   $("#tabs").hidden = false;
   if (!DATA) DATA = { _vide: true, annee: new Date().getFullYear(), params: {}, rappels: [], france_travail: { heures: 0, objectif: 507, manque: 507 } };
@@ -347,13 +370,7 @@ function accueilConnexion() {
 // ------------------------------------------------------------------ Accueil (refonte 2026 : blocs, comme le PC)
 const SERVEUR = !DEMO && !!(window.REGIE_CONFIG || {}).serveur;
 // couleur d'un employeur : une classe (aucun style écrit dans le HTML)
-let RANGS_EMP = { data: null, noms: [] };
-function classeEmp(nom) {
-  if (RANGS_EMP.data !== DATA) {   // liste refaite seulement quand les données changent (appelé pour chaque jour du calendrier)
-    RANGS_EMP = { data: DATA, noms: [...new Set(vue("employeurs").map((e) => e.nom).concat(vue("contrats").map((c) => c.employeur)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")) };
-  }
-  return "e" + (Math.max(0, RANGS_EMP.noms.indexOf(nom)) % 6);
-}
+const classeEmp = (nom) => "e" + rangEmp(nom);
 // premier employeur (hors prépa) d'un jour : sa couleur teinte la case, comme sur le PC
 const empDuJour = (x) => (x.items.find((it) => !it.prepa) || x.items[0])?.c.employeur || "";
 const tuile = (o) => `<${o.href ? `a href="${esc(o.href)}" target="_blank" rel="noopener"` : o.attrs ? `button ${o.attrs}` : "div"} class="tuile ${o.cls || ""}">
@@ -570,11 +587,14 @@ const PAGE = {
       ${SERVEUR ? "" : `<div class="ligne"><span class="g">Dossier</span><span class="doux">${esc(DRIVE.dossier || "Applications / Régie")}</span></div>`}
       ${enAttente() ? `<div class="ligne"><span class="g">En attente du PC</span><span class="doux">${enAttente()} modification(s)</span></div>` : ""}</div>
       <button class="btn2" data-synchro><span>Actualiser maintenant</span></button>
+      ${DEMO ? "" : `<div class="liste" id="bloc-faceid" hidden></div>`}
       ${DEMO ? "" : `<button class="btn2" id="btn-verrou"><span>Verrouiller maintenant</span></button>`}
       ${DEMO ? `<a class="btn2" href="./"><span>Quitter la démo</span></a>` : `<button class="danger" id="btn-deco">Se déconnecter et tout effacer du téléphone</button>`}`;
     const v = $("#btn-verrou");
     if (v) v.onclick = verrouiller;
-    $$("[data-theme]").forEach((b) => (b.onclick = () => { stock.set(PFX + "theme", b.dataset.theme); rendre(); }));
+    if (!rendre.meme) { Object.assign(FID_UI, { etape: "", msg: "", saisie: "", code: "" }); Coffre.oublierFaceIdAConfirmer(); }
+    blocFaceId();
+    $$("#ecran [data-theme]").forEach((b) => (b.onclick = () => { stock.set(PFX + "theme", b.dataset.theme); rendre(); }));
     const d = $("#btn-deco");
     if (d) d.onclick = async () => {
       if (enAttente() && !d.dataset.sur) {
@@ -586,6 +606,55 @@ const PAGE = {
   },
   compte() { UI.page = "reglages"; return PAGE.reglages(); },
 };
+
+// Réglages > Face ID : activer (code vérifié d'abord, puis bouton qui lance Face ID) ou désactiver.
+// Caché si le téléphone ne le permet pas. L'état est gardé hors de l'écran : un rafraîchissement ne perd rien.
+const FID_UI = { etape: "", msg: "", saisie: "", code: "" };
+async function blocFaceId(etape, msg = "") {
+  if (etape !== undefined) Object.assign(FID_UI, { etape, msg, saisie: "" }, etape === "activer" ? {} : { code: "" });
+  if (etape !== undefined && etape !== "confirmer") Coffre.oublierFaceIdAConfirmer();
+  if (!(await Coffre.faceIdPossible())) return;
+  const b = $("#bloc-faceid");   // relu après l'attente : l'écran a pu être redessiné
+  if (!b) return;
+  const actif = Coffre.faceIdActif(), e = FID_UI.etape;
+  b.hidden = false;
+  b.innerHTML = `<div class="ligne"><span class="g">Face ID</span>${actif ? `<span class="ok-t">Activé</span>` : `<span class="doux">Code seulement</span>`}</div>
+    ${e === "code" ? `<form class="ligne" id="f-fid" autocomplete="off"><input id="in-fid" class="code-petit" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required aria-label="Ton code">
+      <button class="btn-p" id="fid-ok">Valider</button></form>` : ""}
+    ${FID_UI.msg ? `<div class="ligne"><span class="doux">${esc(FID_UI.msg)}</span></div>` : ""}
+    ${e === "activer" || e === "confirmer" ? `<button class="ligne" id="fid-lancer"><span class="g">${e === "confirmer" ? "Confirmer avec Face ID" : "Activer Face ID maintenant"}</span><span class="fl">›</span></button>` : ""}
+    ${e ? "" : `<button class="ligne" id="fid-basculer"><span class="g">${actif ? "Désactiver Face ID" : "Activer Face ID"}</span><span class="fl">›</span></button>`}`;
+  const t = $("#fid-basculer");
+  if (t) t.onclick = () => { if (actif) { Coffre.desactiverFaceId(); blocFaceId("", "Face ID désactivé. Le code reste demandé."); } else blocFaceId("code", "Tape ton code."); };
+  const f = $("#f-fid");
+  if (f) {
+    const champ = $("#in-fid");
+    champ.value = FID_UI.saisie;
+    champ.oninput = () => { FID_UI.saisie = champ.value; };
+    champ.focus();
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const c = champ.value;
+      if (!/^\d{6}$/.test(c)) return blocFaceId("code", "Il faut 6 chiffres.");
+      $("#fid-ok").disabled = true;
+      const r = await Coffre.verifierCode(c);
+      if (r === "efface") { location.replace(location.pathname); return; }
+      if (r !== true) return blocFaceId("code", `Code faux. Encore ${Coffre.essaisRestants()} essai(s) avant effacement.`);
+      FID_UI.code = c;
+      blocFaceId("activer");
+    };
+  }
+  const l = $("#fid-lancer");
+  if (l) l.onclick = async () => {
+    l.disabled = true;
+    // Face ID s'affiche tout de suite (geste du toucher) ; 2e toucher si l'iPhone le demande
+    const r = FID_UI.etape === "confirmer" ? await Coffre.confirmerFaceId() : await Coffre.activerFaceId(FID_UI.code);
+    FID_UI.code = "";
+    if (r === "confirmer") return blocFaceId("confirmer", "Encore une fois pour confirmer.");
+    if (r === true) blocFaceId("", "Face ID activé.");
+    else blocFaceId("", r === "Annulé." ? "" : r);
+  };
+}
 
 
 function pied() {
@@ -629,9 +698,9 @@ function grilleMois(a, m, info, classe = "") {
     if (x) { if (x.presta) presta++; else prepa++; }
     const barres = x ? x.items.slice(0, 3).map((it) => it.prepa ? `<i class="bp"></i>`
       : `<i class="bc ${classeEmp(it.c.employeur)}" data-emp="${esc(it.c.employeur || "")}"></i>`).join("") : "";
-    const fond = x && x.presta ? ` c${classeEmp(empDuJour(x))}" data-empfond="${esc(empDuJour(x))}` : "";
-    cases += `<button class="j ${x ? (x.presta ? "c" : "p") : ""}${fond} ${we ? "we" : ""} ${k === AUJ() ? "auj" : ""} ${k === UI.jour ? "sel" : ""}" data-jour="${k}">`
-      + `${x && x.items.length > 1 ? `<small class="x">x${x.items.length}</small>` : ""}${x && x.docs ? `<small class="pt"></small>` : ""}`
+    const emp = x && x.presta ? empDuJour(x) : null;
+    cases += `<button class="j ${x ? (x.presta ? "c" : "p") : ""}${emp !== null ? ` c${classeEmp(emp)}` : ""} ${we ? "we" : ""} ${k === AUJ() ? "auj" : ""} ${k === UI.jour ? "sel" : ""}" data-jour="${k}"${emp !== null ? ` data-empfond="${esc(emp)}"` : ""}>`
+      + `${x && x.items.length > 3 ? `<small class="x">+${x.items.length - 3}</small>` : ""}${x && x.docs ? `<small class="pt"></small>` : ""}`
       + `<span>${j}</span>${barres ? `<span class="barres">${barres}</span>` : ""}</button>`;
   }
   const n = presta + prepa;
@@ -786,7 +855,9 @@ function fermerJour() {
   UI.jour = null;
   $$("#cal-liste .j.sel").forEach((x) => x.classList.remove("sel"));
   const f = $("#fiche-jour");
-  if (f) { f.hidden = true; f.innerHTML = ""; }
+  if (f) { f.hidden = true; f.innerHTML = ""; f.style.transform = ""; f.style.transition = ""; }
+  $("#fond-fiche")?.remove();
+  $("#ecran")?.classList.remove("fige");
   $("#cal-liste")?.classList.remove("avec-fiche");
 }
 
@@ -840,11 +911,12 @@ function ficheJourHtml(info) {
   const montres = UI.ongletDoc === "tous" ? docs : docs.filter((d) => d.type === UI.ongletDoc);
   const ETAT = { ok: ["ok", "Rangé"], manque: ["al", "À déposer"], sans: ["ne", "Sans justificatif"] };
   const n = x ? x.items.length : 0;
-  return `<div id="fiche-jour" class="fiche-jour"><button class="poignee" id="fiche-fermer" aria-label="Fermer"><i></i></button>
+  return `<div id="fiche-jour" class="fiche-jour"><div class="poignee" id="fiche-poignee"><i></i></div>
     <div class="fj-corps">
     <div class="entre-c"><div><h2>${majuscule(JOURS[dj.getDay()])} ${dj.getDate()} ${MOIS[dj.getMonth()]}</h2>
       <div class="doux">${n ? `${n} contrat${n > 1 ? "s" : ""}` : "Rien ce jour-là"}</div></div>
-      <button class="btn-p" data-nouveau="contrats" data-jour="${k}">+ Ajouter</button></div>
+      <span class="fj-actions"><button class="btn-p" data-nouveau="contrats" data-jour="${k}">+ Ajouter</button>
+      <button class="fj-croix" id="fiche-fermer" aria-label="Fermer"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span></div>
     ${x ? `<div class="carte">${x.contrats.map((c) => ligneContrat(c, k)).join("")}</div>` : ""}
     ${docs.length ? `<div class="titre-bloc">Documents rattachés</div>
       <div class="onglets">${onglets.map(([t, nom, nb]) => `<button data-onglet="${t}" class="${t === UI.ongletDoc ? "on" : ""}">${nom} ${nb}</button>`).join("")}</div>
@@ -862,11 +934,36 @@ function lierFiche() {
     f.outerHTML = ficheJourHtml(infoJours());
     lierFiche(); montrerJour(UI.jour);
   }));
-  // glisser la fiche vers le bas pour la fermer
-  const p = $("#fiche-fermer");
-  let y0 = null;
-  p.ontouchstart = (e) => { y0 = e.touches[0].clientY; };
-  p.ontouchend = (e) => { if (y0 !== null && e.changedTouches[0].clientY - y0 > 40) fermerJour(); y0 = null; };
+  // fiche ouverte : le calendrier derrière ne bouge plus, et toucher à côté la ferme
+  $("#ecran").classList.add("fige");
+  if (!$("#fond-fiche")) {
+    const fond = document.createElement("div");
+    fond.id = "fond-fiche";
+    fond.className = "fond-fiche";
+    fond.addEventListener("click", fermerJour);
+    fond.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+    f.before(fond);
+  }
+  // glisser la fiche vers le bas pour la fermer (depuis la poignée, ou n'importe où si son contenu est en haut)
+  const corps = $(".fj-corps", f);
+  let y0 = null, dy = 0;
+  f.ontouchstart = (e) => {
+    y0 = e.target.closest("#fiche-poignee") || corps.scrollTop <= 0 ? e.touches[0].clientY : null;
+    dy = 0;
+    if (y0 !== null) f.style.transition = "none";
+  };
+  f.ontouchmove = (e) => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy > 0) { e.preventDefault(); f.style.transform = `translateX(-50%) translateY(${dy}px)`; }
+    else if (!e.target.closest("#fiche-poignee")) y0 = null;   // vers le haut : on laisse défiler le contenu de la fiche
+  };
+  f.ontouchend = () => {
+    if (y0 !== null && dy > 70) fermerJour();
+    else f.style.transform = "";
+    f.style.transition = "";
+    y0 = null; dy = 0;
+  };
   lier();
 }
 
@@ -957,7 +1054,7 @@ async function toutEffacer() {
 }
 
 // ------------------------------------------------------------------ code de verrouillage
-function verrouiller() { Coffre.fermer(); location.replace(location.pathname + location.search); }
+function verrouiller() { FID_UI.code = ""; Coffre.fermer(); location.replace(location.pathname + location.search); }
 
 const CODE_SIMPLE = (c) => /^(\d)\1{5}$/.test(c) || "01234567890".includes(c) || "09876543210".includes(c);
 
@@ -969,14 +1066,28 @@ function ecranCode(mode) {
     let premier = null;
     const dessiner = (msg = "") => {
       const titre = mode === "ouvrir" ? "Code de Regie" : premier ? "Retape le code" : "Choisis un code à 6 chiffres";
+      const fid = mode === "ouvrir" && Coffre.faceIdActif();
       $("#ecran").innerHTML = `<div class="bienvenue"><img src="icone-180.png" alt=""><h1 class="sans-marge">${titre}</h1>
+        ${fid ? `<button class="btn" id="btn-faceid">Ouvrir avec Face ID</button><p class="doux">ou tape ton code</p>` : ""}
         ${mode === "creer" && !premier ? `<p class="doux">Il protège tout ce que Regie garde sur ce téléphone. Après 5 erreurs, tout est effacé du téléphone (rien n'est perdu sur le drive).</p>` : ""}
         <form id="f-code" autocomplete="off"><input id="in-code" class="code" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required></form>
         <p class="doux" id="msg-code">${esc(msg)}</p>
         <button class="btn" id="btn-code">${mode === "ouvrir" ? "Déverrouiller" : "Valider"}</button>
         ${mode === "ouvrir" ? `<button class="lien" id="btn-oubli">Code oublié : tout effacer du téléphone</button>` : ""}</div>`;
       const champ = $("#in-code");
-      champ.focus();
+      if (!fid) champ.focus();
+      // Face ID : au bouton, et une fois tout seul à l'ouverture (si l'iPhone le permet sans toucher)
+      const faceId = async () => {
+        const b = $("#btn-faceid");
+        if (!b || b.disabled) return;
+        b.disabled = true;
+        const r = await Coffre.ouvrirFaceId();
+        if (r === true) return fini();
+        if (r === "efface") { location.replace(location.pathname); return; }
+        if (r === false) return dessiner("Le code a changé : tape-le, puis réactive Face ID dans Réglages.");
+        if ($("#btn-faceid")) $("#btn-faceid").disabled = false;
+      };
+      if (fid) { $("#btn-faceid").onclick = faceId; if (!dessiner.essaye) { dessiner.essaye = true; faceId(); } }
       const valider = async () => {
         const c = champ.value;
         if (!/^\d{6}$/.test(c)) return dessiner("Il faut 6 chiffres.");
@@ -989,12 +1100,12 @@ function ecranCode(mode) {
           if (c !== premier) { premier = null; return dessiner("Les deux codes sont différents, recommence."); }
           $("#btn-code").disabled = true;
           await Coffre.creer(c);
-          return fini();
+          return proposerFaceId(c).then(fini);
         }
         $("#btn-code").disabled = true;
         $("#msg-code").textContent = "Vérification…";
         const r = await Coffre.ouvrir(c);
-        if (r === true) return fini();
+        if (r === true) return proposerFaceId(c).then(fini);
         if (r === "efface") { location.replace(location.pathname); return; }
         dessiner(`Code faux. Encore ${Coffre.essaisRestants()} essai(s) avant effacement.`);
       };
@@ -1006,6 +1117,30 @@ function ecranCode(mode) {
         await Coffre.toutEffacer();
         location.replace(location.pathname);
       };
+    };
+    dessiner();
+  });
+}
+
+// Après le code : propose Face ID une seule fois (« Pas maintenant » : plus redemandé, activable dans Réglages)
+async function proposerFaceId(code) {
+  if (Coffre.faceIdActif() || Coffre.faceIdRefuse() || !(await Coffre.faceIdPossible())) return;
+  let confirmer = false;
+  await new Promise((ok) => {
+    const dessiner = (msg = "") => {
+      $("#ecran").innerHTML = `<div class="bienvenue"><img src="icone-180.png" alt=""><h1 class="sans-marge">Ouvrir avec Face ID ?</h1>
+        <p class="doux">La prochaine fois, Face ID suffira. Le code marche toujours si Face ID ne marche pas.</p>
+        <p class="doux" id="msg-fid">${esc(msg)}</p>
+        <button class="btn" id="fid-oui">${confirmer ? "Confirmer avec Face ID" : "Activer Face ID"}</button>
+        <button class="lien" id="fid-non">Pas maintenant</button></div>`;
+      $("#fid-oui").onclick = async () => {
+        $("#fid-oui").disabled = true;
+        const r = confirmer ? await Coffre.confirmerFaceId() : await Coffre.activerFaceId(code);
+        if (r === true) { toast("Face ID activé"); return ok(); }
+        confirmer = r === "confirmer";
+        dessiner(confirmer ? "Encore une fois pour confirmer." : r === "Annulé." ? "" : r);
+      };
+      $("#fid-non").onclick = () => { Coffre.oublierFaceIdAConfirmer(); Coffre.refuserFaceId(); ok(); };
     };
     dessiner();
   });

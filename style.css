@@ -156,6 +156,9 @@ label.champ.auto span::after { content: " · calculé"; }
 .centre-f { justify-content: center; }
 .code { width: 100%; font-size: var(--t-page); text-align: center; letter-spacing: .4em; padding: var(--esp3); border-radius: 12px;
   border: 1px solid var(--ligne); background: var(--s2); color: inherit; }
+.code-petit { flex: 1; min-width: 0; font-size: var(--t-texte); letter-spacing: .3em; text-align: center; padding: var(--esp2); border-radius: 10px;
+  border: 1px solid var(--ligne); background: var(--s2); color: inherit; }
+#f-fid { gap: var(--esp2); }
 
 /* ---------------------------------------------------------------- calendrier : vues, défilement, fiche du jour */
 #tabs { padding: 4px 4px calc(env(safe-area-inset-bottom) * .45 + 2px); }
@@ -187,11 +190,14 @@ label.champ.auto span::after { content: " · calculé"; }
 /* couleur de l'employeur (comme sur le PC) : barres, fond des cases du mois, petites cases de l'année */
 .barres .bc.e0 { background: var(--e0); } .barres .bc.e1 { background: var(--e1); } .barres .bc.e2 { background: var(--e2); }
 .barres .bc.e3 { background: var(--e3); } .barres .bc.e4 { background: var(--e4); } .barres .bc.e5 { background: var(--e5); }
-.ce0 { --ce: var(--e0); } .ce1 { --ce: var(--e1); } .ce2 { --ce: var(--e2); } .ce3 { --ce: var(--e3); } .ce4 { --ce: var(--e4); } .ce5 { --ce: var(--e5); }
+.barres .bc.e6 { background: var(--e6); } .barres .bc.e7 { background: var(--e7); } .barres .bc.e8 { background: var(--e8); } .barres .bc.e9 { background: var(--e9); }
+.ce0 { --ce: var(--e0); } .ce1 { --ce: var(--e1); } .ce2 { --ce: var(--e2); } .ce3 { --ce: var(--e3); } .ce4 { --ce: var(--e4); }
+.ce5 { --ce: var(--e5); } .ce6 { --ce: var(--e6); } .ce7 { --ce: var(--e7); } .ce8 { --ce: var(--e8); } .ce9 { --ce: var(--e9); }
 .grille.cal .j.c[data-empfond] { background: color-mix(in srgb, var(--ce, var(--accent)) 22%, var(--surface)); }
 .an-g i.c[data-empfond] { background: var(--ce, var(--accent)); }
 .j.sel .barres i { background: #fff; opacity: .9; }
-.j .x { position: absolute; top: 4px; left: 5px; font-size: var(--t-mini); font-weight: 700; color: var(--doux); }
+/* plus de 3 contrats le même jour : les 3 barres + « +N » au-dessus, à droite (jamais sur le chiffre) */
+.j .x { position: absolute; right: 6px; bottom: 14px; font-size: var(--t-mini); line-height: 1; font-weight: 700; color: var(--doux); }
 .j.sel .x { color: #fff; }
 .j .pt { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
 .mois-cal.petit .mois-t { padding: var(--esp2) 2px var(--esp1); }
@@ -215,7 +221,15 @@ label.champ.auto span::after { content: " · calculé"; }
 .fiche-jour { position: fixed; left: 50%; transform: translateX(-50%); width: min(100%, 640px); bottom: 70px; max-height: 58vh; z-index: 5;
   background: var(--surface); border-top: 1px solid var(--ligne); border-radius: 20px 20px 0 0; box-shadow: 0 -10px 30px rgba(0,0,0,.35);
   display: flex; flex-direction: column; }
-.fiche-jour .poignee { width: 100%; padding: var(--esp2) 0 var(--esp1); flex: none; }
+.fiche-jour { overscroll-behavior: contain; transition: transform .2s ease; }
+.fiche-jour .poignee { width: 100%; padding: var(--esp3) 0 var(--esp2); flex: none; touch-action: none; }
+.fj-corps { overscroll-behavior: contain; }
+.fj-actions { display: flex; align-items: center; gap: var(--esp2); }
+.fj-croix { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--s2); color: var(--doux); flex: none; }
+/* fiche du jour ouverte : calendrier figé derrière, voile léger qui ferme la fiche au toucher */
+#ecran.fige { overflow: hidden; }
+.fond-fiche { position: fixed; inset: 0; z-index: 4; background: rgba(0, 0, 0, .25); }
+#tabs { position: relative; z-index: 6; }   /* la barre du bas reste utilisable au-dessus du voile */
 .fiche-jour .poignee i { display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--ligne); margin: 0 auto; }
 .fj-corps { overflow-y: auto; padding: 0 var(--esp4) var(--esp3); display: flex; flex-direction: column; gap: var(--esp2); }
 .fj-corps h2 { margin: 0; font-size: var(--t-bloc); }
@@ -235,7 +249,8 @@ label.champ.auto span::after { content: " · calculé"; }
   --accent: #3fc1e8; --accent-doux: #12303b; --sur-accent: #04232d;
   --ok: #6fdc9c; --ok-fond: #15301f; --alerte: #ff5d73; --alerte-fond: #3a1a21; --neutre: #1b232b;
   --texte: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
-  --e0: #5b8def; --e1: #a07ae0; --e2: #3fb8af; --e3: #e09a2b; --e4: #e86f8a; --e5: #8fbf4d;
+  /* couleurs d'employeurs : mêmes valeurs et même ordre que COULEURS_EMP du PC (static/app.js) */
+  --e0: #5b8def; --e1: #e09a2b; --e2: #3fb8af; --e3: #a07ae0; --e4: #e0607e; --e5: #7cb342; --e6: #d4a72c; --e7: #4fb3d9; --e8: #c07a4f; --e9: #8d8fe0;
   color-scheme: dark;
 }
 :root[data-theme="clair"] {
@@ -277,6 +292,7 @@ body { font-variant-numeric: tabular-nums; }
 .ty { display: inline-block; width: 9px; height: 9px; flex: none; border-radius: 2px; background: var(--doux); vertical-align: 0; margin-right: var(--esp1); }
 .ty.e0 { background: var(--e0); } .ty.e1 { background: var(--e1); } .ty.e2 { background: var(--e2); }
 .ty.e3 { background: var(--e3); } .ty.e4 { background: var(--e4); } .ty.e5 { background: var(--e5); }
+.ty.e6 { background: var(--e6); } .ty.e7 { background: var(--e7); } .ty.e8 { background: var(--e8); } .ty.e9 { background: var(--e9); }
 .ty.d-contrat { background: var(--e1); } .ty.d-fiche_paie { background: var(--e0); } .ty.d-aem { background: var(--e3); }
 .ty.d-conges { background: var(--e2); } .ty.d-facture, .ty.d-frais { background: var(--e4); } .ty.d-recap { background: var(--accent); }
 .tuile small .ty { margin-right: 0; }

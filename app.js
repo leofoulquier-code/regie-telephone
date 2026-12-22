@@ -286,6 +286,7 @@ function couleursEmp() {
   const choix = new Map(vue("employeurs").filter((e) => e.couleur).map((e) => [e.nom, e.couleur]));
   if (!choix.size) return;
   $$("#ecran [data-emp]").forEach((i) => { const c = choix.get(i.dataset.emp); if (c) i.style.background = c; });
+  $$("#ecran [data-empfond]").forEach((i) => { const c = choix.get(i.dataset.empfond); if (c) i.style.setProperty("--ce", c); });
 }
 new MutationObserver(couleursEmp).observe(document.getElementById("ecran") || document.body, { childList: true, subtree: true });
 function rendre() {
@@ -346,10 +347,15 @@ function accueilConnexion() {
 // ------------------------------------------------------------------ Accueil (refonte 2026 : blocs, comme le PC)
 const SERVEUR = !DEMO && !!(window.REGIE_CONFIG || {}).serveur;
 // couleur d'un employeur : une classe (aucun style écrit dans le HTML)
+let RANGS_EMP = { data: null, noms: [] };
 function classeEmp(nom) {
-  const noms = [...new Set(vue("employeurs").map((e) => e.nom).concat(vue("contrats").map((c) => c.employeur)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
-  return "e" + (Math.max(0, noms.indexOf(nom)) % 6);
+  if (RANGS_EMP.data !== DATA) {   // liste refaite seulement quand les données changent (appelé pour chaque jour du calendrier)
+    RANGS_EMP = { data: DATA, noms: [...new Set(vue("employeurs").map((e) => e.nom).concat(vue("contrats").map((c) => c.employeur)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")) };
+  }
+  return "e" + (Math.max(0, RANGS_EMP.noms.indexOf(nom)) % 6);
 }
+// premier employeur (hors prépa) d'un jour : sa couleur teinte la case, comme sur le PC
+const empDuJour = (x) => (x.items.find((it) => !it.prepa) || x.items[0])?.c.employeur || "";
 const tuile = (o) => `<${o.href ? `a href="${esc(o.href)}" target="_blank" rel="noopener"` : o.attrs ? `button ${o.attrs}` : "div"} class="tuile ${o.cls || ""}">
   ${o.haut ? `<small>${o.haut}</small>` : ""}${o.titre ? `<span class="tt">${o.titre}</span>` : ""}${o.sous ? `<span class="ts">${o.sous}</span>` : ""}${o.m != null ? `<b>${o.m}</b>` : ""}
   </${o.href ? "a" : o.attrs ? "button" : "div"}>`;
@@ -621,8 +627,10 @@ function grilleMois(a, m, info, classe = "") {
   for (let j = 1; j <= nbj; j++) {
     const k = `${cleMois(a, m)}-${String(j).padStart(2, "0")}`, x = info[k], we = (decal + j - 1) % 7 >= 5;
     if (x) { if (x.presta) presta++; else prepa++; }
-    const barres = x ? x.items.slice(0, 3).map((it) => `<i class="${it.prepa ? "bp" : "bc"}"></i>`).join("") : "";
-    cases += `<button class="j ${x ? (x.presta ? "c" : "p") : ""} ${we ? "we" : ""} ${k === AUJ() ? "auj" : ""} ${k === UI.jour ? "sel" : ""}" data-jour="${k}">`
+    const barres = x ? x.items.slice(0, 3).map((it) => it.prepa ? `<i class="bp"></i>`
+      : `<i class="bc ${classeEmp(it.c.employeur)}" data-emp="${esc(it.c.employeur || "")}"></i>`).join("") : "";
+    const fond = x && x.presta ? ` c${classeEmp(empDuJour(x))}" data-empfond="${esc(empDuJour(x))}` : "";
+    cases += `<button class="j ${x ? (x.presta ? "c" : "p") : ""}${fond} ${we ? "we" : ""} ${k === AUJ() ? "auj" : ""} ${k === UI.jour ? "sel" : ""}" data-jour="${k}">`
       + `${x && x.items.length > 1 ? `<small class="x">x${x.items.length}</small>` : ""}${x && x.docs ? `<small class="pt"></small>` : ""}`
       + `<span>${j}</span>${barres ? `<span class="barres">${barres}</span>` : ""}</button>`;
   }
@@ -639,7 +647,7 @@ function blocAnnee(a, info) {
     for (let j = 1; j <= nbj; j++) {
       const x = info[`${cleMois(a, m)}-${String(j).padStart(2, "0")}`];
       if (x) n++;
-      g += `<i class="${x ? (x.presta ? "c" : "p") : ""}"></i>`;
+      g += x && x.presta ? `<i class="c c${classeEmp(empDuJour(x))}" data-empfond="${esc(empDuJour(x))}"></i>` : `<i class="${x ? "p" : ""}"></i>`;
     }
     const cur = cleMois(a, m) === AUJ().slice(0, 7);
     h += `<button class="an-m ${cur ? "cur" : ""}" data-ouvrir="${cleMois(a, m)}"><span class="entre"><b>${MOIS_C[m]}</b><span class="doux">${n} j</span></span><span class="an-g">${g}</span></button>`;

@@ -184,6 +184,12 @@ label.champ.auto span::after { content: " · calculé"; }
 .barres { position: absolute; left: 6px; right: 6px; bottom: 7px; display: flex; gap: var(--esp1); }
 .barres i { flex: 1; height: 5px; border-radius: 3px; }
 .barres .bc { background: var(--accent); } .barres .bp { background: var(--prepa); }
+/* couleur de l'employeur (comme sur le PC) : barres, fond des cases du mois, petites cases de l'année */
+.barres .bc.e0 { background: var(--e0); } .barres .bc.e1 { background: var(--e1); } .barres .bc.e2 { background: var(--e2); }
+.barres .bc.e3 { background: var(--e3); } .barres .bc.e4 { background: var(--e4); } .barres .bc.e5 { background: var(--e5); }
+.ce0 { --ce: var(--e0); } .ce1 { --ce: var(--e1); } .ce2 { --ce: var(--e2); } .ce3 { --ce: var(--e3); } .ce4 { --ce: var(--e4); } .ce5 { --ce: var(--e5); }
+.grille.cal .j.c[data-empfond] { background: color-mix(in srgb, var(--ce, var(--accent)) 22%, var(--surface)); }
+.an-g i.c[data-empfond] { background: var(--ce, var(--accent)); }
 .j.sel .barres i { background: #fff; opacity: .9; }
 .j .x { position: absolute; top: 4px; left: 5px; font-size: var(--t-mini); font-weight: 700; color: var(--doux); }
 .j.sel .x { color: #fff; }

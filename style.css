@@ -330,6 +330,8 @@ body { font-variant-numeric: tabular-nums; }
 .logo-mot b { color: var(--accent); font-weight: 700; }
 /* morceau 6b : calendrier Liste, contrat en 4 étapes, trajet de chaque jour */
 .nav-cal { display: flex; gap: var(--esp1); }
+/* boutons du calendrier au doigt : 44 px au moins (Aujourd'hui, mois précédent / suivant) */
+.nav-cal .puce-b { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
 .liste-ag { display: flex; flex-direction: column; }
 .ag-d { font-size: var(--t-petit); color: var(--doux); padding: var(--esp3) 0 var(--esp1); border-bottom: 1px solid var(--ligne); }
 .ag-d.auj { color: var(--accent); }

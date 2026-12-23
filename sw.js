@@ -1,5 +1,5 @@
 // Garde la page en cache pour qu'elle s'ouvre sans réseau. Les données passent par le drive, jamais par ce cache.
-const CACHE = "regie-tel-18";
+const CACHE = "regie-tel-19";
 const CACHE_MOTEUR = "regie-tel-moteur";   // moteur de calcul : gros fichiers, gardés tant qu'ils ne changent pas
 const FICHIERS = ["./", "index.html", "style.css", "app.js", "coffre.js", "drive.js", "calcul.js", "calculette.js", "calcul-worker.js", "config.js",
   "manifest.webmanifest", "icone-180.png", "icone-512.png"];

@@ -87,6 +87,9 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .btn { display: block; width: 100%; background: var(--accent); color: #fff; border-radius: 10px; padding: var(--esp3); text-align: center; font-weight: 600; }
 .btn2 { display: flex; justify-content: space-between; width: 100%; background: var(--s2); border: 1px solid var(--ligne); border-radius: 10px; padding: var(--esp3); font-weight: 600; }
 .lien { color: var(--accent); font-weight: 600; }
+small { font-size: var(--t-petit); }   /* règle de mise en page : jamais la taille « small » du navigateur (12,5 px) */
+/* « Actualiser » dans une ligne de texte : zone de toucher de 44 px sans décaler la ligne */
+button.lien[data-synchro] { padding: 12px 8px; margin: -12px -8px; }
 .danger { color: var(--accent); width: 100%; padding: var(--esp3); font-weight: 600; }
 .photo { min-height: 150px; border-radius: 14px; border: 2px dashed var(--ligne); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--esp1); background: var(--surface); width: 100%; }
 .photo .rond { width: 58px; height: 58px; border-radius: 50%; border: 4px solid var(--accent); display: grid; place-items: center; }
@@ -276,7 +279,7 @@ body { font-variant-numeric: tabular-nums; }
 .btn-p { border-radius: 6px; }
 .carte { border-radius: 10px; }
 .btn, .btn2 { border-radius: 8px; }
-.tres-gros { font-size: 2.1rem; font-weight: 600; line-height: var(--h-titre); margin: 2px 0; }
+.tres-gros { font-size: var(--t-chiffre); font-weight: 600; line-height: var(--h-titre); margin: 2px 0; }
 .ok-t { color: var(--ok); }
 .w { color: var(--alerte); }
 /* blocs (tuiles) : 2 par ligne, ou en rangée qui défile au doigt */

@@ -22,6 +22,7 @@ const iso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2,
 const AUJ = () => iso(new Date());
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const pl = (n, un, plusieurs = un + "s") => `${n} ${Math.abs(Number(n)) >= 2 ? plusieurs : un}`;
 const majuscule = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const joursEntre = (a, b) => {
   if (!a) return [];
@@ -511,6 +512,7 @@ const PAGE = {
     haut(`Impôts <span class="doux">${a}</span>`, "", navAnnee(), "Plus");
     if (!s) { $("#ecran").innerHTML = `<div class="vide">Pas de chiffres pour ${a} sur le téléphone.</div>`; return lierAnnee(); }
     const d = s.declaration || {}, reels = imp ? imp.deduction_type === "frais réels" : d.conseil === "frais_reels";
+    const reelsCases = d.conseil === "frais_reels";   // les cases suivent le même choix que la case 1AJ affichée
     const cas = (l, v, cls = "") => `<div class="cas ${cls}"><span>${l}</span><b>${v}</b></div>`;
     $("#ecran").innerHTML = `
       ${imp ? `<div><small class="doux">Impôt estimé pour l'année</small><div class="tres-gros">${eur0(imp.impot)}</div>
@@ -525,10 +527,10 @@ const PAGE = {
         ${imp.alerte_estime ? `<p class="w">Plus de la moitié des revenus sont du chômage estimé.</p>` : ""}` : ""}
       <div class="csep">Cases de la déclaration</div>
       <div class="tuiles2">
-        ${tuile({ haut: "Case 1AJ", titre: "Salaires", m: eur0(d.case_1AJ) })}
-        ${tuile({ haut: "Case 1AK", titre: "Frais réels", m: eur0(d.case_1AK), cls: reels ? "ok" : "" })}
+        ${tuile({ haut: "Case 1AJ", titre: "Salaires", m: eur0(d.case_1AJ_a_declarer ?? d.case_1AJ) })}
+        ${tuile({ haut: "Case 1AK", titre: "Frais réels", m: eur0(d.case_1AK), cls: reelsCases ? "ok" : "" })}
         ${d.case_1AP ? tuile({ haut: "Case 1AP", titre: "Chômage", m: eur0(d.case_1AP) }) : ""}
-        ${tuile({ haut: "Forfait 10 %", titre: "Si pas de frais réels", m: eur0(d.abattement_10), cls: reels ? "" : "ok" })}
+        ${tuile({ haut: "Forfait 10 %", titre: "Si pas de frais réels", m: eur0(d.abattement_10), cls: reelsCases ? "" : "ok" })}
       </div>
       ${(s.frais?.groupes || []).length ? `<div class="csep">Détail des frais</div><div class="liste">${s.frais.groupes.map(([g, tot]) => ligneV(esc(g), eur0(tot))).join("")}</div>` : ""}`;
     lierAnnee();
@@ -585,7 +587,7 @@ const PAGE = {
       <div class="ligne"><span class="g">Thème</span><div class="seg"><button data-theme="sombre" class="${theme === "sombre" ? "on" : ""}">Sombre</button><button data-theme="clair" class="${theme === "clair" ? "on" : ""}">Clair</button></div></div>
       <div class="ligne"><span class="g">${DEMO ? "Démo, données inventées" : esc(DRIVE.nom)}</span><span class="${DEMO ? "doux" : "ok-t"}">${DEMO ? "Démo" : "Connecté"}</span></div>
       ${SERVEUR ? "" : `<div class="ligne"><span class="g">Dossier</span><span class="doux">${esc(DRIVE.dossier || "Applications / Régie")}</span></div>`}
-      ${enAttente() ? `<div class="ligne"><span class="g">En attente du PC</span><span class="doux">${enAttente()} modification(s)</span></div>` : ""}</div>
+      ${enAttente() ? `<div class="ligne"><span class="g">En attente du PC</span><span class="doux">${pl(enAttente(), "modification")}</span></div>` : ""}</div>
       <button class="btn2" data-synchro><span>Actualiser maintenant</span></button>
       ${DEMO ? "" : `<div class="liste" id="bloc-faceid" hidden></div>`}
       ${DEMO ? "" : `<button class="btn2" id="btn-verrou"><span>Verrouiller maintenant</span></button>`}
@@ -598,7 +600,7 @@ const PAGE = {
     const d = $("#btn-deco");
     if (d) d.onclick = async () => {
       if (enAttente() && !d.dataset.sur) {
-        d.dataset.sur = "1"; d.textContent = `${enAttente()} modification(s) pas encore reçues par le PC : toucher encore pour tout effacer`;
+        d.dataset.sur = "1"; d.textContent = `${pl(enAttente(), "modification pas encore reçue", "modifications pas encore reçues")} par le PC : toucher encore pour tout effacer`;
         return;
       }
       await toutEffacer();
@@ -639,7 +641,7 @@ async function blocFaceId(etape, msg = "") {
       $("#fid-ok").disabled = true;
       const r = await Coffre.verifierCode(c);
       if (r === "efface") { location.replace(location.pathname); return; }
-      if (r !== true) return blocFaceId("code", `Code faux. Encore ${Coffre.essaisRestants()} essai(s) avant effacement.`);
+      if (r !== true) return blocFaceId("code", `Code faux. Encore ${pl(Coffre.essaisRestants(), "essai")} avant effacement.`);
       FID_UI.code = c;
       blocFaceId("activer");
     };
@@ -1107,7 +1109,7 @@ function ecranCode(mode) {
         const r = await Coffre.ouvrir(c);
         if (r === true) return proposerFaceId(c).then(fini);
         if (r === "efface") { location.replace(location.pathname); return; }
-        dessiner(`Code faux. Encore ${Coffre.essaisRestants()} essai(s) avant effacement.`);
+        dessiner(`Code faux. Encore ${pl(Coffre.essaisRestants(), "essai")} avant effacement.`);
       };
       $("#btn-code").onclick = valider;
       $("#f-code").onsubmit = (e) => { e.preventDefault(); valider(); };
@@ -1260,7 +1262,7 @@ function formContrat(c, jourDefaut) {
     ${caseC("conges_ok", "Congés Spectacles versés", c?.conges_ok)}
     ${champ("notes", "Notes", c?.notes, "textarea")}
     </details>
-    ${c?.docs?.length ? `<div class="titre-bloc">Documents rattachés</div><div class="doux">${c.docs.length} document(s), aperçu sur le PC.</div>` : ""}`, {
+    ${c?.docs?.length ? `<div class="titre-bloc">Documents rattachés</div><div class="doux">${pl(c.docs.length, "document")}, aperçu sur le PC.</div>` : ""}`, {
     apres(form) {
       const e = form.elements;
       const tarifDe = (j) => G.tarifs.findIndex((x) => x.jours.includes(j));

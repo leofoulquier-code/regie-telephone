@@ -758,7 +758,7 @@ function calListe(info) {
   Object.entries(info).forEach(([k, x]) => { if (k.startsWith(mm)) (jours[k] = jours[k] || { c: [], r: [], f: [] }).c = x.contrats; });
   vue("repas").filter((r) => (r.date || "").startsWith(mm)).forEach((r) => (jours[r.date] = jours[r.date] || { c: [], r: [], f: [] }).r.push(r));
   vue("frais").filter((f) => (f.date || "").startsWith(mm)).forEach((f) => (jours[f.date] = jours[f.date] || { c: [], r: [], f: [] }).f.push(f));
-  const REPAS = { petit_dej: "Petit-déjeuner", dejeuner: "Déjeuner", diner: "Dîner" };
+  const REPAS = { petit_dejeuner: "Petit-déjeuner", dejeuner: "Déjeuner", diner: "Dîner" };
   const h = Object.keys(jours).sort().map((k) => {
     const x = jours[k], d = new Date(k + "T12:00");
     return `<div class="ag-d ${k === auj ? "auj" : ""}">${majuscule(JOURS[d.getDay()])} ${d.getDate()} ${MOIS[d.getMonth()]}${k === auj ? " · aujourd'hui" : ""}</div>`
@@ -1014,7 +1014,7 @@ function frais() {
   vue("trajets").filter((t) => deA(t.date)).sort((x, y) => (y.date || "").localeCompare(x.date || "")).forEach((t) =>
     ajout(mois(t.date), "km", tuile({ attrs: `data-edit="trajets:${esc(t.id)}"`, haut: dcourt(t.date), titre: esc(t.arrivee || t.motif || "Trajet"),
       cls: t._attente && !Number(t.km_aller) ? "warn" : "", m: t._attente && !Number(t.km_aller) ? "km à calculer" : nb(kmRetenu(t)) + " km" })));
-  const REPAS = { petit_dej: "Petit-déjeuner", dejeuner: "Déjeuner", diner: "Dîner" };
+  const REPAS = { petit_dejeuner: "Petit-déjeuner", dejeuner: "Déjeuner", diner: "Dîner" };
   vue("repas").filter((r) => deA(r.date)).sort((x, y) => (y.date || "").localeCompare(x.date || "")).forEach((r) =>
     ajout(mois(r.date), "repas", tuile({ attrs: `data-edit="repas:${esc(r.id)}"`, cls: String(r.ticket) === "0" ? "warn" : "", haut: dcourt(r.date),
       titre: REPAS[r.type_repas] || "Repas", sous: String(r.ticket) === "0" ? '<span class="w">sans ticket</span>' : esc(r.employeur || ""), m: eur(r.montant_paye) })));
@@ -1446,7 +1446,7 @@ function formTrajet(t, jour) {
 function formRepas(r, jour) {
   const emps = [...new Set(vue("employeurs").map((e) => e.nom).filter(Boolean))].sort();
   ouvrirFeuille(r ? "Repas" : "Nouveau repas", `
-    <div class="deux">${champ("date", "Date", r?.date || jour || AUJ(), "date", "required")}${champ("type_repas", "Repas", "", "select", opts([["petit_dej", "Petit-déjeuner"], ["dejeuner", "Déjeuner"], ["diner", "Dîner"]], r?.type_repas || "dejeuner"))}</div>
+    <div class="deux">${champ("date", "Date", r?.date || jour || AUJ(), "date", "required")}${champ("type_repas", "Repas", "", "select", opts([["petit_dejeuner", "Petit-déjeuner"], ["dejeuner", "Déjeuner"], ["diner", "Dîner"]], r?.type_repas || "dejeuner"))}</div>
     ${champ("montant_paye", "Prix payé (TTC)", r?.montant_paye ?? "", "number", "required")}
     ${champ("employeur", "Employeur", r?.employeur, "text", `list="l-emp2"`)}<datalist id="l-emp2">${emps.map((e) => `<option value="${esc(e)}">`).join("")}</datalist>
     <div class="doux" id="regle-repas"></div>

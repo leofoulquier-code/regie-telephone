@@ -1497,7 +1497,7 @@ function formEmployeur(e) {
     ${champ("siret", "SIRET", e?.siret, "text", `inputmode="numeric"`)}
     ${champ("contact", "Contact", e?.contact)}
     <div class="champ"><span>Secteur <button type="button" class="info" aria-label="Explication : secteur" aria-expanded="false" data-bulle>i</button></span>
-      <select name="secteur">${opts([["", "Spectacle, audiovisuel (sans plafond)"], ["evenementiel", "Prestataire / événementiel (plafond par jour)"]], e?.secteur)}</select>
+      <select name="secteur" aria-label="Secteur">${opts([["", "Spectacle, audiovisuel (sans plafond)"], ["evenementiel", "Prestataire / événementiel (plafond par jour)"]], e?.secteur)}</select>
       <div class="bulle-info" hidden>Prestataire / événementiel : une boîte technique qui fournit du matériel ou des techniciens (son, lumière, vidéo, salons, concerts). Tes Congés Spectacles y sont calculés sur 272 € par jour au plus. Les autres (théâtre, compagnie, festival, salle) n'ont pas ce plafond. Pour savoir : regarde la convention collective sur ton bulletin.</div></div>
     ${champ("notes", "Notes", e?.notes, "textarea")}
     ${e?.total ? `<div class="doux">Depuis le début : ${e.total.contrats} contrats, ${eur0(e.total.brut)} brut.</div>` : ""}`, {

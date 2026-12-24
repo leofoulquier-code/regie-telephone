@@ -97,7 +97,7 @@ button.lien[data-synchro] { padding: 12px 8px; margin: -12px -8px; }
 .seg { display: flex; background: var(--s2); border-radius: 9px; padding: var(--esp1); }
 .seg button { flex: 1; padding: var(--esp2) 0; border-radius: 7px; font-size: var(--t-petit); color: var(--doux); }
 .seg button.on { background: var(--surface); color: var(--encre); font-weight: 600; }
-.grille { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--esp1); text-align: center; font-size: var(--t-petit); }
+.grille { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--esp1); text-align: center; font-size: var(--t-petit); }
 .grille .e { color: var(--doux); font-size: var(--t-mini); }
 .grille .j { aspect-ratio: 1 / .9; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: var(--surface); position: relative; }
 .grille .j.c { background: var(--accent-doux); color: var(--accent); font-weight: 700; }
@@ -137,7 +137,8 @@ label.champ textarea { min-height: 60px; resize: vertical; }
 /* grille des jours d'un contrat : un jour touché = choisi ; une couleur par tarif */
 .trois { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--esp2); }
 .resume-c { font-size: var(--t-texte); }
-.grille.gj .j { flex-direction: column; border: 1px solid var(--ligne); font-size: var(--t-petit); min-height: 40px; }
+/* hauteur fixe, pas de rapport largeur/hauteur : avec min-height, il forçait 44 px de large et le dimanche sortait de l'écran (320 px) */
+.grille.gj .j { flex-direction: column; border: 1px solid var(--ligne); font-size: var(--t-petit); min-height: 44px; aspect-ratio: auto; }
 .grille.gj .j small { font-size: var(--t-mini); line-height: var(--h-titre); font-weight: 600; }
 .grille.gj .j.trav { background: var(--accent-doux); color: var(--accent); font-weight: 700; }
 .grille.gj .j.sel { outline: 3px solid var(--encre); outline-offset: -3px; }
